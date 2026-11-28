@@ -1,6 +1,6 @@
 import { apiHeaders } from "./auth";
 import type { BeadVisual } from "./bead-visual";
-import { GENERIC_CATALOG } from "./generic-catalog";
+import { GENERIC_CATALOG, isGeneric } from "./generic-catalog";
 import {
   addMaterials,
   ensureGenericMaterial,
@@ -229,6 +229,32 @@ export function beadsFromPlan(
     beads.push({ material_id: id });
   }
   return { beads, skipped };
+}
+
+/** Raises the stock of any inventory material the design uses more of than is
+ * recorded. The piece exists, so there are at least that many; without this an
+ * imported design warns that it needs more than the inventory holds. Stock is
+ * only ever raised, to what this one design uses, and never lowered. Generic
+ * catalog items and lots aren't stock-counted, so they're left alone.
+ * `materials` is the inventory as it was before the import: rows the import
+ * just created aren't in it, and already have their count. */
+export async function raiseStockToUse(
+  plan: ReviewPlan,
+  resolved: ResolvedMap,
+  materials: Material[]
+): Promise<void> {
+  // Counted from the elements actually placed, per material: two entries in
+  // the plan can resolve to the same inventory row.
+  const need = new Map<string, number>();
+  for (const b of beadsFromPlan(plan, resolved).beads) {
+    need.set(b.material_id, (need.get(b.material_id) ?? 0) + 1);
+  }
+  const byId = new Map(materials.map((m) => [m.id, m]));
+  for (const [id, count] of need) {
+    const m = byId.get(id);
+    if (!m || isGeneric(m) || m.is_lot) continue;
+    if (count > m.quantity) await updateMaterial(id, { quantity: count });
+  }
 }
 
 /** Create the design from a resolved plan, then keep the photos on it. The

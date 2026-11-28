@@ -21,6 +21,7 @@ import {
   identifyPhotos,
   isResolvable,
   planFromResult,
+  raiseStockToUse,
   resolveMaterials,
   strandUsage,
   type ResolvedMap,
@@ -309,6 +310,8 @@ export default function PieceImport({
     try {
       const nextPlan = { ...plan, lengthIn };
       await resolveMaterials(nextPlan, lots, resolved.current);
+      // Inventory the piece draws on has at least what the piece uses.
+      await raiseStockToUse(nextPlan, resolved.current, materials);
       const created = await createImportedDesign(
         nextPlan,
         resolved.current,
