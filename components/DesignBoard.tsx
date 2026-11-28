@@ -147,10 +147,15 @@ function readPins(key: string): string[] {
 interface Props {
   materials: Material[];
   onMaterialsChanged: () => Promise<void>;
+  /** The design to open (from /design/[id]); null for a new design (GRA-55). */
+  initialDesignId?: string | null;
 }
 
-
-export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
+export default function DesignBoard({
+  materials,
+  onMaterialsChanged,
+  initialDesignId = null,
+}: Props) {
   // Drafts are namespaced per account so nothing leaks between sign-ins on
   // a shared browser.
   const session = useSession();
@@ -306,6 +311,9 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
   // effect below: both run on mount, and the restore must read the draft
   // before the clean-state persist effect clears it) ---
   const draftRestored = useRef(false);
+  // Set when the draft is the design being opened, so the list load doesn't
+  // overwrite the unsaved edits with the saved copy.
+  const draftIsOpenDesign = useRef(false);
   useEffect(() => {
     if (draftRestored.current) return;
     draftRestored.current = true;
@@ -314,6 +322,10 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
       if (!raw) return;
       const draft = JSON.parse(raw);
       if (!Array.isArray(draft.beads)) return;
+      // Opening a different design from the list: that design's own draft is
+      // the only one that belongs here. Anything else is left for its owner.
+      if (initialDesignId && draft.currentId !== initialDesignId) return;
+      draftIsOpenDesign.current = typeof draft.currentId === "string";
       setCurrentId(typeof draft.currentId === "string" ? draft.currentId : null);
       setName(typeof draft.name === "string" ? draft.name : "Untitled design");
       setTargetMm(typeof draft.targetMm === "number" ? draft.targetMm : 7 * MM_PER_INCH);
@@ -365,8 +377,19 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
   // --- load designs ---
   useEffect(() => {
     listDesigns()
-      .then(setDesigns)
+      .then((list) => {
+        setDesigns(list);
+        // Opening a design from the list shows its saved copy, unless the
+        // unsaved draft of that same design is already on the board.
+        if (initialDesignId && !draftIsOpenDesign.current) {
+          const design = list.find((d) => d.id === initialDesignId);
+          if (design) loadDesign(design);
+          else setError("That design isn't in your list.");
+        }
+      })
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load designs"));
+    // Runs once on mount; the designs list is read once per visit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // --- lazy visual generation for placeable items that never came through a

@@ -8,7 +8,7 @@ import { signOut } from "@/lib/auth";
 
 // Short labels keep the bar on one line at phone widths.
 const LINKS = [
-  { href: "/", label: "Design Board", short: "Board" },
+  { href: "/", label: "Designs", short: "Designs" },
   { href: "/inventory", label: "Inventory", short: "Inventory" },
   { href: "/queue", label: "Import queue", short: "Queue" },
   { href: "/add", label: "Add photos", short: "Add" },

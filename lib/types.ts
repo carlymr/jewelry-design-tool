@@ -158,7 +158,14 @@ export interface Design {
 
 /** Where a piece is between the board and a sale (migration 0013's check
  * constraint holds the same list). */
-export const DESIGN_STATUSES = ["design", "finished", "listed", "sold"] as const;
+export const DESIGN_STATUSES = [
+  "design",
+  "construction",
+  "finished",
+  "listed",
+  "sold",
+  "archived",
+] as const;
 export type DesignStatus = (typeof DESIGN_STATUSES)[number];
 
 /** Photos a design holds, all of which go to the listing generator; more
@@ -178,9 +185,11 @@ export const DIMENSION_UNITS = ["in", "cm", "mm"] as const;
 
 export const DESIGN_STATUS_LABELS: Record<DesignStatus, string> = {
   design: "Design",
+  construction: "In construction",
   finished: "Finished, unlisted",
   listed: "Listed",
   sold: "Sold",
+  archived: "Archived",
 };
 
 export interface DesignBead {
