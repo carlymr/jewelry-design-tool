@@ -16,6 +16,10 @@ import { MAX_BEADS, type Design, type DesignBead, type Material } from "./types"
 
 const MM_PER_INCH = 25.4;
 
+/** sessionStorage key carrying a just-saved import (its design and notice)
+ * from /import back to the design board, which opens the design. */
+export const IMPORTED_DESIGN_KEY = "jdt-imported-design";
+
 // Client side of the photo import (GRA-12): sends the photos to identify, and
 // turns the owner's reviewed plan into materials and a design. Each material is
 // created once per decision; the caller keeps the resolved rows so a retry

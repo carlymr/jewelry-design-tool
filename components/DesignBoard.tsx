@@ -25,15 +25,12 @@ import BeadSwatch, { Bead, settingBoxPx } from "@/components/BeadSwatch";
 import BeadFilters from "@/components/BeadFilters";
 import SearchField from "@/components/SearchField";
 import MaterialDetailModal from "@/components/MaterialDetail";
-import PieceImport from "@/components/PieceImport";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
 import ImportQueueModal from "@/components/ImportQueueModal";
-import {
-  listImportQueue,
-  loadImportQueuePhotos,
-  type ImportQueueItem,
-} from "@/lib/import-queue";
-import { fetchEtsyListing, fetchEtsyListingImage, type EtsyListingSummary } from "@/lib/etsy";
+import type { ImportQueueItem } from "@/lib/import-queue";
+import type { EtsyListingSummary } from "@/lib/etsy";
+import { IMPORTED_DESIGN_KEY } from "@/lib/piece-import";
+import { useRouter } from "next/navigation";
 import { useSession } from "@/components/AuthGate";
 import { apiHeaders } from "@/lib/auth";
 import { ensureGenericMaterial, updateMaterial } from "@/lib/materials";
@@ -244,19 +241,12 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
   const pinned = pins.ids;
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const router = useRouter();
   const [importNotice, setImportNotice] = useState("");
-  // Starting a design from an existing Etsy listing (GRA-53) or from the phone
-  // import queue (GRA-54): the picker, then the photos and details handed to
-  // the photo import. `seed` is what the import opens with.
+  // The pickers for starting a design from an Etsy listing (GRA-53) or the
+  // phone queue (GRA-54). Choosing one opens the import page.
   const [pickingEtsy, setPickingEtsy] = useState(false);
   const [pickingQueue, setPickingQueue] = useState(false);
-  const [seed, setSeed] = useState<{
-    photos: File[];
-    description: string;
-    etsyUrl?: string;
-    queueItem?: ImportQueueItem;
-  } | null>(null);
   const [generating, setGenerating] = useState(false);
   // Which material's detail modal is open (id, so a post-save refresh flows
   // straight into the open modal instead of leaving it on a stale object).
@@ -1044,9 +1034,7 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
   // before the dialog opens, not after the import has been created.
   const openImport = () => {
     if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
-    setImportNotice("");
-    setSeed(null);
-    setImporting(true);
+    router.push("/import");
   };
 
   const openFromQueue = () => {
@@ -1055,43 +1043,12 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
     setPickingQueue(true);
   };
 
-  // Queued photos come back from storage; the item is removed only once its
-  // design is saved (in PieceImport).
-  const importFromQueue = async (item: ImportQueueItem) => {
+  // The queued set is loaded and reviewed on /import; it's removed only once
+  // its design is saved there.
+  const importFromQueue = (item: ImportQueueItem) => {
     setPickingQueue(false);
-    setImportNotice("Loading the queued photos…");
-    try {
-      const photos = await loadImportQueuePhotos(item);
-      setSeed({ photos, description: item.description ?? "", queueItem: item });
-      setImportNotice("");
-      setImporting(true);
-    } catch (e) {
-      setImportNotice(
-        `Couldn't load that queue item: ${e instanceof Error ? e.message : "unknown error"}`
-      );
-    }
+    router.push(`/import?queue=${item.id}`);
   };
-
-  // A link from the phone queue page (/queue) opens that set's review here.
-  // The parameter is cleared at once, so a reload doesn't reopen it.
-  useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("queue");
-    if (!id) return;
-    window.history.replaceState(null, "", window.location.pathname);
-    listImportQueue()
-      .then((items) => {
-        const item = items.find((i) => i.id === id);
-        if (item) importFromQueue(item);
-        else setImportNotice("That queue item is no longer there.");
-      })
-      .catch((e) =>
-        setImportNotice(
-          `Couldn't open that queue item: ${e instanceof Error ? e.message : "unknown error"}`
-        )
-      );
-    // Runs once on load, so the handler and setters it closes over are not deps.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const openFromEtsy = () => {
     if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
@@ -1099,40 +1056,30 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
     setPickingEtsy(true);
   };
 
-  // The listing's photos come through our server (Etsy's image URLs aren't
-  // ours to fetch from the browser); the title is the identify hint, since
-  // identify takes at most 300 characters and titles are short.
-  const importFromEtsy = async (listing: EtsyListingSummary) => {
+  // The listing's photos are loaded on /import, through our server.
+  const importFromEtsy = (listing: EtsyListingSummary) => {
     setPickingEtsy(false);
-    setImportNotice("Loading the listing's photos…");
-    try {
-      const detail = await fetchEtsyListing(listing.listing_id);
-      // Identify takes 1–4 photos, so the first four of the listing are used.
-      const photos = await Promise.all(
-        detail.image_ids
-          .slice(0, 4)
-          .map((imageId, i) => fetchEtsyListingImage(detail.listing_id, imageId, i))
-      );
-      setSeed({ photos, description: detail.title.slice(0, 300), etsyUrl: detail.url });
-      setImportNotice("");
-      setImporting(true);
-    } catch (e) {
-      setImportNotice(
-        `Couldn't load that Etsy listing: ${e instanceof Error ? e.message : "unknown error"}`
-      );
-    }
+    router.push(`/import?etsy=${listing.listing_id}`);
   };
 
-  const handleImported = (design: Design, notice: string | null) => {
-    setImporting(false);
-    // The seed held the photos and queue item of the import that just saved;
-    // clear it so the next "From photo…" doesn't reopen with them.
-    setSeed(null);
-    setDesigns((prev) => [design, ...prev.filter((d) => d.id !== design.id)]);
-    loadDesign(design);
-    setImportNotice(notice ?? "");
-    onMaterialsChanged();
-  };
+  // A design just saved on /import opens here. The page hands it over in
+  // sessionStorage, with the notice it came with.
+  useEffect(() => {
+    const raw = sessionStorage.getItem(IMPORTED_DESIGN_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(IMPORTED_DESIGN_KEY);
+    try {
+      const { design, notice } = JSON.parse(raw) as { design: Design; notice: string | null };
+      setDesigns((prev) => [design, ...prev.filter((d) => d.id !== design.id)]);
+      loadDesign(design);
+      setImportNotice(notice ?? "");
+      onMaterialsChanged();
+    } catch {
+      // A malformed hand-off leaves the board as it was.
+    }
+    // Runs once on arrival, so the closed-over setters and loaders are not deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const newDesign = (skipConfirm = false) => {
     if (!skipConfirm && dirty && !confirm("Discard unsaved changes to the current design?"))
@@ -2431,21 +2378,6 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
         <ImportQueueModal onClose={() => setPickingQueue(false)} onPick={importFromQueue} />
       )}
 
-      {importing && (
-        <PieceImport
-          materials={materials}
-          onClose={() => {
-            setImporting(false);
-            setSeed(null);
-          }}
-          onImported={handleImported}
-          onMaterialsChanged={onMaterialsChanged}
-          initialPhotos={seed?.photos}
-          initialDescription={seed?.description}
-          etsyListingUrl={seed?.etsyUrl}
-          queueItem={seed?.queueItem}
-        />
-      )}
 
       {detailMaterial && (
         <MaterialDetailModal

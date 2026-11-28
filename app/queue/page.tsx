@@ -5,12 +5,14 @@ import Link from "next/link";
 import { ImageIcon, Trash2, Camera } from "lucide-react";
 import {
   addToImportQueue,
+  identifyQueueItem,
   listImportQueue,
   MAX_QUEUE_PHOTOS,
   queueThumbnailUrls,
   removeImportQueueItem,
   type ImportQueueItem,
 } from "@/lib/import-queue";
+import { useMaterials } from "@/lib/useMaterials";
 
 // The phone side of the import queue (GRA-54): take or choose photos of a
 // finished piece and queue them. Nothing is identified here; the laptop's
@@ -42,6 +44,29 @@ export default function QueuePage() {
       .then(setThumbs)
       .catch(() => {}); // rows still work without thumbnails
   }, [items]);
+
+  // Identify ahead of time (GRA-54): while this page is open, queued sets
+  // that haven't been identified are run one at a time, so the review opens
+  // with its matches already in place. A set that fails is not retried until
+  // the page is reloaded.
+  const { materials, loading: materialsLoading } = useMaterials();
+  const [identifying, setIdentifying] = useState<string | null>(null);
+  const failedIds = useRef(new Set<string>());
+  useEffect(() => {
+    if (!items || materialsLoading || identifying) return;
+    const next = items.find((i) => !i.identified_at && !failedIds.current.has(i.id));
+    if (!next) return;
+    setIdentifying(next.id);
+    identifyQueueItem(next, materials)
+      .then(() => load())
+      .catch((e) => {
+        failedIds.current.add(next.id);
+        setError(
+          `Couldn't identify a queued set: ${e instanceof Error ? e.message : "unknown error"}. It will be tried again when you reload.`
+        );
+      })
+      .finally(() => setIdentifying(null));
+  }, [items, materials, materialsLoading, identifying]);
 
   // Thumbnails for the photos about to be queued; revoked as they change.
   const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
@@ -191,10 +216,10 @@ export default function QueuePage() {
         <ul className="divide-y divide-gray-200 border border-gray-200 rounded-lg">
           {items?.map((item) => (
             <li key={item.id} className="flex items-center gap-3 p-3">
-              {/* Opens the review on the design board, where the queued set is identified and checked. */}
+              {/* Opens the review page, where the set's matches are checked. */}
               <Link
-                href={`/?queue=${item.id}`}
-                title="Review this set on the design board"
+                href={`/import?queue=${item.id}`}
+                title="Review this set"
                 className="flex flex-1 min-w-0 items-center gap-3"
               >
                 {thumbs[item.id] ? (
@@ -214,6 +239,13 @@ export default function QueuePage() {
                   <p className="text-xs text-gray-500">
                     {item.photo_paths.length} photo{item.photo_paths.length === 1 ? "" : "s"} ·{" "}
                     {new Date(item.created_at).toLocaleString()}
+                  </p>
+                  <p className="text-xs text-gray-600">
+                    {item.identified_at
+                      ? "Ready to review"
+                      : identifying === item.id
+                        ? "Identifying…"
+                        : "Waiting to identify"}
                   </p>
                 </div>
               </Link>

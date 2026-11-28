@@ -1,6 +1,14 @@
 import { getSupabase } from "./supabase";
 import { DESIGN_PHOTOS_BUCKET, deleteDesignPhotos, designPhotoUrls } from "./design-photos";
 import { uploadOwnedPhoto } from "./photo-upload";
+import {
+  genericsForIdentify,
+  inventoryForIdentify,
+  lotsForIdentify,
+  type IdentifyResult,
+} from "./identify";
+import { identifyPhotos } from "./piece-import";
+import type { Material } from "./types";
 
 // The import queue (GRA-54): photos taken on a phone, kept until they're
 // reviewed on a laptop. Items are rows in import_queue (migration 0019); the
@@ -15,12 +23,17 @@ export interface ImportQueueItem {
   description: string | null;
   photo_paths: string[];
   created_at: string;
+  /** The identify result, once the set has been identified (migration 0020). */
+  identification: IdentifyResult | null;
+  identified_at: string | null;
 }
+
+const QUEUE_COLUMNS = "id, description, photo_paths, created_at, identification, identified_at";
 
 export async function listImportQueue(): Promise<ImportQueueItem[]> {
   const { data, error } = await getSupabase()
     .from("import_queue")
-    .select("id, description, photo_paths, created_at")
+    .select(QUEUE_COLUMNS)
     .order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
   return data ?? [];
@@ -44,7 +57,7 @@ export async function addToImportQueue(
     const { data, error } = await getSupabase()
       .from("import_queue")
       .insert({ id, description: description || null, photo_paths: paths })
-      .select("id, description, photo_paths, created_at")
+      .select(QUEUE_COLUMNS)
       .single();
     if (error) throw new Error(error.message);
     return data;
@@ -92,4 +105,26 @@ export async function removeImportQueueItem(item: ImportQueueItem): Promise<void
   const { error } = await getSupabase().from("import_queue").delete().eq("id", item.id);
   if (error) throw new Error(error.message);
   await deleteDesignPhotos(item.photo_paths).catch(() => {});
+}
+
+/** Identifies a queued set against the owner's inventory and keeps the result
+ * on its row, so opening the set later doesn't wait on the model. */
+export async function identifyQueueItem(
+  item: ImportQueueItem,
+  materials: Material[]
+): Promise<IdentifyResult> {
+  const files = await loadImportQueuePhotos(item);
+  const result = await identifyPhotos(
+    files,
+    item.description,
+    inventoryForIdentify(materials),
+    lotsForIdentify(materials),
+    genericsForIdentify()
+  );
+  const { error } = await getSupabase()
+    .from("import_queue")
+    .update({ identification: result, identified_at: new Date().toISOString() })
+    .eq("id", item.id);
+  if (error) throw new Error(error.message);
+  return result;
 }
