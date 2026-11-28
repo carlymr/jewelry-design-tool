@@ -75,7 +75,7 @@ export default function ImportQueueModal({ onPick, onClose }: Props) {
           )}
           {items?.length === 0 && (
             <p className="px-4 py-3 text-sm text-gray-600">
-              Nothing is queued. Add photos from the Queue page on your phone.
+              Nothing is queued. Add photos from the Add photos page on your phone.
             </p>
           )}
           <ul>

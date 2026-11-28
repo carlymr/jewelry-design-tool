@@ -34,7 +34,8 @@ export default function DesignList() {
 
   const load = useCallback(() => {
     setError("");
-    Promise.all([listDesigns(), listImportQueue()])
+    // Returned, so callers can wait for the reload (the identify loop does).
+    return Promise.all([listDesigns(), listImportQueue()])
       .then(([list, items]) => {
         setDesigns(list);
         setQueue(items);
@@ -70,7 +71,7 @@ export default function DesignList() {
   }, [queue, materials, materialsLoading, identifying, load]);
 
   const discard = async (item: ImportQueueItem) => {
-    if (!confirm("Discard these queued photos?")) return;
+    if (!confirm(`Discard "${item.description || "this set"}" and its photos?`)) return;
     setQueueNotice("");
     try {
       await removeImportQueueItem(item);
@@ -194,9 +195,10 @@ export default function DesignList() {
                     <button
                       type="button"
                       onClick={() => discard(item)}
-                      aria-label={`Discard ${item.description || "queued item"}, ${item.photo_paths.length} photos`}
+                      disabled={identifying === item.id}
+                      aria-label={`Discard ${item.description || "queued item"}, ${item.photo_paths.length} ${item.photo_paths.length === 1 ? "photo" : "photos"}`}
                       title="Discard"
-                      className="flex min-h-11 items-center px-3 text-gray-400 hover:text-red-700"
+                      className="flex min-h-11 min-w-11 items-center justify-center text-gray-600 hover:text-red-700 disabled:opacity-40"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

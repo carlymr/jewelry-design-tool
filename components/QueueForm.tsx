@@ -91,7 +91,7 @@ export default function QueueForm() {
       </div>
 
       {files.length > 0 && (
-        <ul className="flex gap-2 overflow-x-auto p-1">
+        <ul className="flex gap-2 overflow-x-auto p-3">
           {previews.map((url, i) => (
             <li key={url} className="relative shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -112,7 +112,7 @@ export default function QueueForm() {
         </ul>
       )}
       {files.length >= MAX_QUEUE_PHOTOS && (
-        <p className="text-xs text-gray-600">
+        <p role="status" className="text-xs text-gray-600">
           {MAX_QUEUE_PHOTOS} of {MAX_QUEUE_PHOTOS} photos. Remove one to add another.
         </p>
       )}
@@ -124,7 +124,7 @@ export default function QueueForm() {
         maxLength={300}
         placeholder="Optional: e.g. 18-inch amethyst and silver strand"
         aria-label="Description"
-        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+        className="w-full min-h-11 px-3 py-2 border border-gray-300 rounded-md text-base"
       />
 
       <button
