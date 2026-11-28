@@ -349,3 +349,7 @@ export async function ownedListing(
     images: [...images.results].sort((a, b) => a.rank - b.rank),
   };
 }
+
+// The listing text rules live in lib/etsy-text.ts, which the browser can import
+// too, so a preview shows exactly what a route will send.
+export { cleanList, cleanTitle, MATERIAL_RULES, TAG_RULES } from "./etsy-text";
