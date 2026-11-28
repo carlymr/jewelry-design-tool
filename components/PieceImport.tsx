@@ -21,6 +21,7 @@ import {
   identifyPhotos,
   isResolvable,
   planFromResult,
+  raiseStockToUse,
   resolveMaterials,
   strandUsage,
   type ResolvedMap,
@@ -88,6 +89,9 @@ export default function PieceImport({
   const [lengthText, setLengthText] = useState(seededPlan ? String(seededPlan.lengthIn) : "");
   // The material whose detail view is open, by id so it re-reads after a save.
   const [viewingId, setViewingId] = useState<string | null>(null);
+  // The photo open at full size in the review, by index, so the materials can
+  // be checked against it.
+  const [zoomed, setZoomed] = useState<number | null>(null);
   // The photos become the design's listing photos unless the owner unticks this.
   const [keepPhotos, setKeepPhotos] = useState(true);
   // Which way a material is being added: a new one typed in, or an existing
@@ -110,11 +114,15 @@ export default function PieceImport({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Escape closes the dialog only; the page keeps a review in progress.
+      if (e.key === "Escape" && zoomed !== null) {
+        setZoomed(null);
+        return;
+      }
       if (variant === "dialog" && e.key === "Escape" && !busy && !viewingId) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, viewingId, onClose]);
+  }, [busy, viewingId, onClose, zoomed]);
 
   // Object URLs are made in the effect, not during render, so strict mode's
   // mount-unmount-mount doesn't revoke URLs that are still on screen.
@@ -302,6 +310,8 @@ export default function PieceImport({
     try {
       const nextPlan = { ...plan, lengthIn };
       await resolveMaterials(nextPlan, lots, resolved.current);
+      // Inventory the piece draws on has at least what the piece uses.
+      await raiseStockToUse(nextPlan, resolved.current, materials);
       const created = await createImportedDesign(
         nextPlan,
         resolved.current,
@@ -497,6 +507,29 @@ export default function PieceImport({
                 />
               </label>
             </div>
+
+            {previews.length > 0 && (
+              <section aria-labelledby="photos-heading" className="space-y-2">
+                <h3 id="photos-heading" className="text-sm font-semibold text-gray-900">
+                  Photos ({previews.length})
+                </h3>
+                <div className="flex gap-2 overflow-x-auto">
+                  {previews.map((src, i) => (
+                    <button
+                      key={src}
+                      type="button"
+                      onClick={() => setZoomed(i)}
+                      aria-label={`Enlarge photo ${i + 1} of ${previews.length}`}
+                      className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={src} alt="" className="h-40 w-40 rounded-md object-cover" />
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs text-gray-500">Click a photo to enlarge it.</p>
+              </section>
+            )}
 
             <section aria-labelledby="preview-heading" className="space-y-2">
               <h3 id="preview-heading" className="text-sm font-semibold text-gray-900">
@@ -709,6 +742,54 @@ export default function PieceImport({
           </div>
         )}
       </div>
+
+      {zoomed !== null && previews[zoomed] && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Photo ${zoomed + 1} of ${previews.length}`}
+          className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-black/80 p-4"
+          onClick={() => setZoomed(null)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={previews[zoomed]}
+            alt=""
+            className="max-h-[80vh] max-w-full rounded-md object-contain"
+          />
+          <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+            {previews.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setZoomed((zoomed + previews.length - 1) % previews.length)}
+                  className="min-h-11 rounded-md bg-white px-4 text-sm text-gray-900"
+                >
+                  Previous
+                </button>
+                <span className="text-sm text-white">
+                  {zoomed + 1} of {previews.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setZoomed((zoomed + 1) % previews.length)}
+                  className="min-h-11 rounded-md bg-white px-4 text-sm text-gray-900"
+                >
+                  Next
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setZoomed(null)}
+              className="min-h-11 rounded-md bg-white px-4 text-sm text-gray-900"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
 
       {viewing && (
         <MaterialDetailModal

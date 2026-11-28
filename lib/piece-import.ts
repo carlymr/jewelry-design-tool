@@ -1,6 +1,6 @@
 import { apiHeaders } from "./auth";
 import type { BeadVisual } from "./bead-visual";
-import { GENERIC_CATALOG } from "./generic-catalog";
+import { GENERIC_CATALOG, isGeneric } from "./generic-catalog";
 import {
   addMaterials,
   ensureGenericMaterial,
@@ -59,7 +59,12 @@ const DEFAULT_LENGTH_IN = 7;
  * decision that produced the row, so a retry reuses it only when the owner's
  * choice is unchanged; `name` lets a rename reach the row instead of making a
  * second one. */
-export type ResolvedMap = Map<string, { id: string; sig: string; name: string }>;
+export type ResolvedMap = Map<
+  string,
+  /** `quantity` is the stock the import gave a row it created (absent for a
+   * matched or catalog row, whose stock the import never sets). */
+  { id: string; sig: string; name: string; quantity?: number }
+>;
 
 const decisionSignature = (m: ReviewMaterial) =>
   [m.matchId ?? "", m.genericKey ?? "", m.lotId ?? "", m.visual ? "visual" : ""].join("|");
@@ -143,9 +148,14 @@ export async function resolveMaterials(
       // Same decision as before: reuse the row. A rename made after a failed
       // save goes to the row we already created, not to a second one. Owned
       // rows (matches) and catalog rows keep their own names.
-      if (!m.matchId && !m.genericKey && done.name !== m.name) {
-        await updateMaterial(done.id, { name: m.name });
-        resolved.set(m.ref, { ...done, name: m.name });
+      // The same goes for its stock: if the strand changed since the failed
+      // save, the row's count follows what the design uses now.
+      if (!m.matchId && !m.genericKey) {
+        const count = used.get(m.ref) ?? 0;
+        if (done.name !== m.name || done.quantity !== count) {
+          await updateMaterial(done.id, { name: m.name, quantity: count });
+          resolved.set(m.ref, { ...done, name: m.name, quantity: count });
+        }
       }
       continue;
     }
@@ -166,20 +176,23 @@ export async function resolveMaterials(
     if (!m.visual) throw new Error(`Pick a material for "${m.name}" before creating the design.`);
 
     const category = CATEGORY_FOR_KIND[m.kind];
+    // The piece exists, so there are at least as many of this material as it
+    // uses. Starting stock there keeps the new design from warning that it
+    // needs more than the inventory holds. Cost is still the owner's to enter.
+    const quantity = used.get(m.ref) ?? 0;
     if (m.lotId) {
       const lot = lots.find((l) => l.id === m.lotId);
       if (!lot) throw new Error(`The lot for "${m.name}" is no longer in inventory.`);
-      // Stock and cost are the owner's to enter later (see the lot panel), so
-      // the row starts at zero, the same as a new material without a lot.
+      // The lot's cost slice is the owner's to enter later (see the lot panel).
       const row = await specifyFromLot(lot, {
         name: m.name,
         category,
-        quantity: 0,
+        quantity,
         unit_type: "piece",
         lot_cost: 0,
         visual: m.visual,
       });
-      resolved.set(m.ref, { id: row.id, sig, name: m.name });
+      resolved.set(m.ref, { id: row.id, sig, name: m.name, quantity });
       continue;
     }
 
@@ -188,11 +201,12 @@ export async function resolveMaterials(
         ...NEW_MATERIAL_DEFAULTS,
         name: m.name,
         category,
+        quantity,
         visual: m.visual,
       },
     ]);
     if (!row) throw new Error(`Could not create "${m.name}".`);
-    resolved.set(m.ref, { id: row.id, sig, name: m.name });
+    resolved.set(m.ref, { id: row.id, sig, name: m.name, quantity });
   }
 }
 
@@ -215,6 +229,32 @@ export function beadsFromPlan(
     beads.push({ material_id: id });
   }
   return { beads, skipped };
+}
+
+/** Raises the stock of any inventory material the design uses more of than is
+ * recorded. The piece exists, so there are at least that many; without this an
+ * imported design warns that it needs more than the inventory holds. Stock is
+ * only ever raised, to what this one design uses, and never lowered. Generic
+ * catalog items and lots aren't stock-counted, so they're left alone.
+ * `materials` is the inventory as it was before the import: rows the import
+ * just created aren't in it, and already have their count. */
+export async function raiseStockToUse(
+  plan: ReviewPlan,
+  resolved: ResolvedMap,
+  materials: Material[]
+): Promise<void> {
+  // Counted from the elements actually placed, per material: two entries in
+  // the plan can resolve to the same inventory row.
+  const need = new Map<string, number>();
+  for (const b of beadsFromPlan(plan, resolved).beads) {
+    need.set(b.material_id, (need.get(b.material_id) ?? 0) + 1);
+  }
+  const byId = new Map(materials.map((m) => [m.id, m]));
+  for (const [id, count] of need) {
+    const m = byId.get(id);
+    if (!m || isGeneric(m) || m.is_lot) continue;
+    if (count > m.quantity) await updateMaterial(id, { quantity: count });
+  }
 }
 
 /** Create the design from a resolved plan, then keep the photos on it. The
