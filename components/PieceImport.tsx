@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import MaterialDetailModal from "@/components/MaterialDetail";
 import MaterialPicker from "@/components/MaterialPicker";
+import PhotoLightbox from "@/components/PhotoLightbox";
 import StrandPreview, { type PreviewElement } from "@/components/StrandPreview";
 import { MAX_DESIGN_PHOTOS, type Design, type DesignListing, type Material } from "@/lib/types";
 import { BEAD_SHAPES, COMPONENT_SHAPES, plainVisual, type BeadVisual } from "@/lib/bead-visual";
@@ -115,10 +116,8 @@ export default function PieceImport({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Escape closes the dialog only; the page keeps a review in progress.
-      if (e.key === "Escape" && zoomed !== null) {
-        setZoomed(null);
-        return;
-      }
+      // An open photo takes its own keys (PhotoLightbox).
+      if (zoomed !== null) return;
       if (variant === "dialog" && e.key === "Escape" && !busy && !viewingId) onClose();
     };
     window.addEventListener("keydown", onKey);
@@ -745,51 +744,7 @@ export default function PieceImport({
       </div>
 
       {zoomed !== null && previews[zoomed] && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Photo ${zoomed + 1} of ${previews.length}`}
-          className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-3 bg-black/80 p-4"
-          onClick={() => setZoomed(null)}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={previews[zoomed]}
-            alt=""
-            className="max-h-[80vh] max-w-full rounded-md object-contain"
-          />
-          <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-            {previews.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setZoomed((zoomed + previews.length - 1) % previews.length)}
-                  className="min-h-11 rounded-md bg-white px-4 text-sm text-gray-900"
-                >
-                  Previous
-                </button>
-                <span className="text-sm text-white">
-                  {zoomed + 1} of {previews.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setZoomed((zoomed + 1) % previews.length)}
-                  className="min-h-11 rounded-md bg-white px-4 text-sm text-gray-900"
-                >
-                  Next
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              autoFocus
-              onClick={() => setZoomed(null)}
-              className="min-h-11 rounded-md bg-white px-4 text-sm text-gray-900"
-            >
-              Close
-            </button>
-          </div>
-        </div>
+        <PhotoLightbox photos={previews} index={zoomed} onChange={setZoomed} />
       )}
 
       {viewing && (

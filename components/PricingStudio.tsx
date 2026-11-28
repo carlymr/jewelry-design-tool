@@ -24,6 +24,7 @@ import BeadSwatch from "@/components/BeadSwatch";
 import EtsyPublish, { EtsyConnectionBar } from "@/components/EtsyPublish";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
 import EtsyUpdate from "@/components/EtsyUpdate";
+import PhotoLightbox from "@/components/PhotoLightbox";
 import {
   CURRENT_ERA_WHEN_MADE,
   fetchEtsyShop,
@@ -211,6 +212,8 @@ export default function PricingStudio({ materials, designId }: Props) {
   // it's orphaned in storage.
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  // The photo open at full size (GRA-62), by path.
+  const [zoomedPhoto, setZoomedPhoto] = useState<string | null>(null);
   const [etsyUrlInput, setEtsyUrlInput] = useState("");
   const [pickingListing, setPickingListing] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -395,6 +398,10 @@ export default function PricingStudio({ materials, designId }: Props) {
   useEffect(() => {
     setEtsyUrlInput(design?.etsy_listing_url ?? "");
   }, [design?.id, design?.etsy_listing_url]);
+
+  // The lightbox steps through the photos that have a display URL.
+  const shownPhotos = photoPaths.filter((p) => photoUrls[p]);
+  const zoomedIndex = zoomedPhoto ? shownPhotos.indexOf(zoomedPhoto) : -1;
 
   // Signed display URLs for photos we don't have one for yet.
   useEffect(() => {
@@ -1140,14 +1147,22 @@ export default function PricingStudio({ materials, designId }: Props) {
                         }`}
                       >
                         {photoUrls[path] ? (
-                          // Signed Storage URLs; next/image would need the
-                          // Supabase host configured for no real gain here.
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={photoUrls[path]}
-                            alt={`Photo ${i + 1} of the piece`}
-                            className="w-full h-full object-cover"
-                          />
+                          <button
+                            type="button"
+                            onClick={() => setZoomedPhoto(path)}
+                            title="View at full size"
+                            aria-label={`View photo ${i + 1} at full size`}
+                            className="block w-full h-full"
+                          >
+                            {/* Signed Storage URLs; next/image would need the
+                                Supabase host configured for no real gain here. */}
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={photoUrls[path]}
+                              alt={`Photo ${i + 1} of the piece`}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
                         ) : (
                           <span className="flex items-center justify-center w-full h-full text-xs text-gray-400">
                             …
@@ -1176,6 +1191,13 @@ export default function PricingStudio({ materials, designId }: Props) {
                       </div>
                     ))}
                   </div>
+                  {zoomedIndex >= 0 && (
+                    <PhotoLightbox
+                      photos={shownPhotos.map((p) => photoUrls[p])}
+                      index={zoomedIndex}
+                      onChange={(next) => setZoomedPhoto(next === null ? null : shownPhotos[next])}
+                    />
+                  )}
                   <p className="text-xs text-gray-500 mt-2">
                     {listing
                       ? "Regenerate to write the listing from these photos."
