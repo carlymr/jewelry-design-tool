@@ -527,7 +527,9 @@ export default function PricingStudio({ materials, designId }: Props) {
 
   /** Links one of the shop's listings to this design. Only the link (and the
    * status it implies) is written: nothing goes to Etsy, and the design's
-   * name, photos, listing text and board are left as they are. */
+   * name, photos, listing text and board are left as they are. The field is
+   * filled by the effect above once the write lands, so a failed write
+   * doesn't leave it showing a link that isn't saved. */
   const linkListing = (picked: EtsyListingSummary) => {
     const other = linkedDesignNames.get(picked.listing_id);
     if (
@@ -537,13 +539,17 @@ export default function PricingStudio({ materials, designId }: Props) {
       return;
     }
     setPickingListing(false);
-    setEtsyUrlInput(picked.url);
     saveEtsyUrl(picked.url);
   };
 
   const unlinkListing = () => {
-    if (!confirm("Remove the link to this Etsy listing? Nothing changes on Etsy.")) return;
-    setEtsyUrlInput("");
+    if (
+      !confirm(
+        "Remove the link to this Etsy listing? Nothing changes on Etsy, and the status stays as it is."
+      )
+    ) {
+      return;
+    }
     saveEtsyUrl("");
   };
 
@@ -930,8 +936,10 @@ export default function PricingStudio({ materials, designId }: Props) {
             </select>
           </label>
         )}
-        {/* The URL field shows from Finished on, so pasting the link can itself
-            mark the piece Listed; the picker is offered at any status. */}
+        {/* The URL field shows once the piece is past Design, so pasting the
+            link can itself mark it Listed; the picker is offered at any status.
+            The buttons keep focus where it is (onMouseDown), so a half-typed
+            URL isn't saved by the field's blur on the way to the click. */}
         {design && (status !== "design" || design.etsy_listing_url || etsyShop?.connected) && (
           <div className="flex items-center gap-1 min-w-0 w-full sm:w-auto sm:flex-1 sm:max-w-lg">
             {(status !== "design" || design.etsy_listing_url) && (
@@ -951,7 +959,9 @@ export default function PricingStudio({ materials, designId }: Props) {
             {etsyShop?.connected && (
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setPickingListing(true)}
+                aria-label={design.etsy_listing_url ? "Change linked Etsy listing" : undefined}
                 className="px-2 py-1.5 text-sm text-purple-700 hover:text-purple-900 whitespace-nowrap"
               >
                 {design.etsy_listing_url ? "Change…" : "Link to Etsy listing…"}
@@ -960,7 +970,9 @@ export default function PricingStudio({ materials, designId }: Props) {
             {design.etsy_listing_url && (
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={unlinkListing}
+                aria-label="Unlink Etsy listing"
                 className="px-2 py-1.5 text-sm text-gray-600 hover:text-gray-900 whitespace-nowrap"
               >
                 Unlink
