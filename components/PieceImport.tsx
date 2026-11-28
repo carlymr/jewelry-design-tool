@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import MaterialDetailModal from "@/components/MaterialDetail";
+import MaterialPicker from "@/components/MaterialPicker";
 import StrandPreview, { type PreviewElement } from "@/components/StrandPreview";
 import { MAX_DESIGN_PHOTOS, type Design, type DesignListing, type Material } from "@/lib/types";
 import { BEAD_SHAPES, COMPONENT_SHAPES, plainVisual, type BeadVisual } from "@/lib/bead-visual";
@@ -878,6 +879,7 @@ function MatchedRow({
           <button
             type="button"
             onClick={() => setPicking((p) => !p)}
+            aria-expanded={picking}
             className="text-xs text-gray-700 underline"
           >
             {picking ? "Close" : "Change"}
@@ -929,6 +931,7 @@ function NewRow({
   onChange: (change: Partial<ReviewMaterial>) => void;
 }) {
   const [picking, setPicking] = useState(false);
+  const [pickingLot, setPickingLot] = useState(false);
   const color = m.visual?.color ?? "#d1d5db";
 
   return (
@@ -969,19 +972,31 @@ function NewRow({
       {!m.removed && (
         <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-gray-700">
           {lots.length > 0 && (
-            <select
-              value={m.lotId ?? ""}
-              onChange={(e) => onChange({ lotId: e.target.value || null })}
-              className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs"
-              aria-label="Take from lot"
-            >
-              <option value="">Not from a lot</option>
-              {lots.map((l) => (
-                <option key={l.id} value={l.id}>
-                  From {l.name}
-                </option>
-              ))}
-            </select>
+            <>
+              <span className="text-xs text-gray-700">
+                {lotRow ? `From lot: ${lotRow.name}` : "Not from a lot"}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPickingLot((p) => !p);
+                  setPicking(false);
+                }}
+                aria-expanded={pickingLot}
+                className="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs text-gray-800 hover:bg-gray-50"
+              >
+                {pickingLot ? "Close lot list" : lotRow ? "Change lot…" : "Take from a lot…"}
+              </button>
+              {lotRow && (
+                <button
+                  type="button"
+                  onClick={() => onChange({ lotId: null })}
+                  className="text-xs text-gray-700 underline"
+                >
+                  Remove lot
+                </button>
+              )}
+            </>
           )}
           {lotRow && (
             <button
@@ -994,7 +1009,11 @@ function NewRow({
           )}
           <button
             type="button"
-            onClick={() => setPicking((p) => !p)}
+            onClick={() => {
+              setPicking((p) => !p);
+              setPickingLot(false);
+            }}
+            aria-expanded={picking}
             className="text-xs text-gray-700 underline"
           >
             {picking ? "Close" : "Use an existing material instead"}
@@ -1014,10 +1033,26 @@ function NewRow({
           }}
         />
       )}
+      {pickingLot && (
+        <MaterialPicker
+          materials={lots}
+          filters={false}
+          searchPlaceholder="Search your lots by name, type or supplier…"
+          searchLabel="Search your lots"
+          emptyText="No lots in your inventory."
+          onChoose={(id) => {
+            onChange({ lotId: id });
+            setPickingLot(false);
+          }}
+        />
+      )}
     </div>
   );
 }
 
+/** Choosing a material the owner already has: the inventory page's search and
+ * filters, so a stone can be found by type, colour or size and not only by
+ * remembering its name. */
 function ExistingPicker({
   inventory,
   onChoose,
@@ -1025,41 +1060,14 @@ function ExistingPicker({
   inventory: Material[];
   onChoose: (id: string) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return inventory.filter((x) => x.name.toLowerCase().includes(q)).slice(0, 8);
-  }, [query, inventory]);
-
   return (
-    <div className="mt-2">
-      <input
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search your inventory"
-        aria-label="Search your inventory"
-        autoFocus
-        className="w-full rounded-md border border-gray-300 px-2 py-1 text-sm"
-      />
-      {query.trim() && (
-        <ul className="mt-1 divide-y divide-gray-100 rounded-md border border-gray-200 bg-white">
-          {results.length === 0 && <li className="px-2 py-1 text-xs text-gray-500">No matches</li>}
-          {results.map((x) => (
-            <li key={x.id}>
-              <button
-                type="button"
-                onClick={() => onChoose(x.id)}
-                className="flex w-full items-center justify-between px-2 py-1 text-left text-sm hover:bg-gray-50"
-              >
-                <span>{x.name}</span>
-                <span className="text-xs text-gray-500">{x.category}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <MaterialPicker
+      materials={inventory}
+      onChoose={onChoose}
+      searchPlaceholder="Search your inventory…"
+      searchLabel="Search your inventory"
+      emptyText="Nothing else in your inventory to choose."
+    />
   );
 }
 
