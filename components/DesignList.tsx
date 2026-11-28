@@ -1,0 +1,214 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { Plus } from "lucide-react";
+import { listDesigns } from "@/lib/designs";
+import { designPhotoUrls } from "@/lib/design-photos";
+import { listImportQueue, type ImportQueueItem } from "@/lib/import-queue";
+import { DESIGN_STATUS_LABELS, type Design, type DesignStatus } from "@/lib/types";
+
+// The home page (GRA-55): what's waiting for review from the phone, then the
+// designs grouped by where they are. Archived designs wait behind a toggle.
+
+/** The sections, in the order a piece moves through them. */
+const SECTIONS: DesignStatus[] = ["design", "construction", "finished", "listed", "sold"];
+/** Picture URLs are signed for an hour; refresh them before they lapse. */
+const PICTURE_REFRESH_MS = 50 * 60 * 1000;
+
+export default function DesignList() {
+  const [designs, setDesigns] = useState<Design[] | null>(null);
+  const [queue, setQueue] = useState<ImportQueueItem[] | null>(null);
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const [showArchived, setShowArchived] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    setError("");
+    Promise.all([listDesigns(), listImportQueue()])
+      .then(([list, items]) => {
+        setDesigns(list);
+        setQueue(items);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load your designs."));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Signed display URLs for the pictures, refreshed on a timer.
+  const picturePaths = (designs ?? []).flatMap((d) => (d.thumbnail_path ? [d.thumbnail_path] : []));
+  const picturesKey = picturePaths.join("|");
+  useEffect(() => {
+    if (!picturesKey) return;
+    const refresh = () =>
+      designPhotoUrls(picturesKey.split("|"))
+        .then(setThumbs)
+        .catch(() => {}); // cards still work without pictures
+    refresh();
+    const timer = setInterval(refresh, PICTURE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [picturesKey]);
+
+  const loaded = designs !== null && queue !== null;
+  const inStatus = (status: DesignStatus) => (designs ?? []).filter((d) => d.status === status);
+  const archived = inStatus("archived");
+  const nothingYet = loaded && designs.length === 0 && queue.length === 0;
+
+  return (
+    <main className="max-w-6xl mx-auto p-4 sm:p-6">
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Designs</h1>
+        <Link
+          href="/design/new"
+          className="flex min-h-11 items-center gap-2 rounded-md bg-purple-700 px-4 text-sm font-medium text-white"
+        >
+          <Plus className="w-4 h-4" /> New design
+        </Link>
+      </div>
+
+      {error && (
+        <div role="alert" className="mb-4 flex items-center justify-between gap-3 text-sm text-red-700">
+          <span>Couldn&apos;t load your designs. {error}</span>
+          <button type="button" onClick={load} className="min-h-11 shrink-0 px-2 underline">
+            Try again
+          </button>
+        </div>
+      )}
+      {!loaded && !error && <p className="text-sm text-gray-500">Loading…</p>}
+
+      {nothingYet && (
+        <div className="rounded-lg border border-dashed border-gray-300 p-6 text-center">
+          <p className="text-gray-900 font-medium">No designs yet.</p>
+          <p className="mt-1 text-sm text-gray-600">
+            Start one on the board, or queue photos of a finished piece from your phone.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-3 text-sm">
+            <Link href="/design/new" className="min-h-11 px-3 py-3 text-purple-700 underline">
+              New design
+            </Link>
+            <Link href="/queue" className="min-h-11 px-3 py-3 text-purple-700 underline">
+              Queue photos
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {loaded && !error && !nothingYet && (
+        <>
+          {queue.length > 0 && (
+            <section className="mb-8">
+              <h2 className="font-semibold text-gray-900">To review ({queue.length})</h2>
+              <ul className="mt-2 divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white">
+                {queue.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      href={`/import?queue=${item.id}`}
+                      className="flex min-h-11 items-center justify-between gap-3 p-3 hover:bg-purple-50"
+                    >
+                      <span className="truncate text-sm text-gray-900">
+                        {item.description || "No description"}
+                      </span>
+                      <span className="shrink-0 text-xs text-gray-600">
+                        {item.identified_at ? "Ready to review" : "Waiting to identify"}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {SECTIONS.map((status) => {
+            const list = inStatus(status);
+            return (
+              <section key={status} className="mb-8">
+                <h2 className="font-semibold text-gray-900">
+                  {DESIGN_STATUS_LABELS[status]} ({list.length})
+                </h2>
+                {list.length === 0 ? (
+                  <p className="mt-2 text-sm text-gray-500">None yet.</p>
+                ) : (
+                  <Grid designs={list} thumbs={thumbs} showStatus={false} />
+                )}
+              </section>
+            );
+          })}
+
+          {archived.length > 0 && (
+            <section className="mb-8">
+              <button
+                type="button"
+                onClick={() => setShowArchived((v) => !v)}
+                aria-expanded={showArchived}
+                aria-controls="archived-designs"
+                className="min-h-11 py-3 text-sm text-purple-700 hover:text-purple-900"
+              >
+                {showArchived ? "Hide" : "Show"} archived ({archived.length})
+              </button>
+              {showArchived && (
+                <div id="archived-designs">
+                  <Grid designs={archived} thumbs={thumbs} showStatus />
+                </div>
+              )}
+            </section>
+          )}
+        </>
+      )}
+    </main>
+  );
+}
+
+function Grid({
+  designs,
+  thumbs,
+  showStatus,
+}: {
+  designs: Design[];
+  thumbs: Record<string, string>;
+  showStatus: boolean;
+}) {
+  return (
+    <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      {designs.map((d) => (
+        <li key={d.id}>
+          <Card
+            design={d}
+            thumb={d.thumbnail_path ? thumbs[d.thumbnail_path] : undefined}
+            showStatus={showStatus}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Card({ design, thumb, showStatus }: { design: Design; thumb?: string; showStatus: boolean }) {
+  // The section heading already names the status, so a card only adds the
+  // status when it's shown alone (archived), and says "On Etsy" when a live
+  // listing isn't already implied by the status.
+  const onEtsy = !!design.etsy_listing_url && design.status !== "listed";
+  const detail = [showStatus ? DESIGN_STATUS_LABELS[design.status] : null, onEtsy ? "On Etsy" : null]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <Link
+      href={`/design/${design.id}`}
+      className="block overflow-hidden rounded-lg border border-gray-200 bg-white hover:shadow-sm"
+    >
+      <div className="flex aspect-[4/3] items-center justify-center bg-gray-100">
+        {thumb ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={thumb} alt="" className="h-full w-full object-contain" />
+        ) : (
+          <span className="text-xs text-gray-400">No picture yet</span>
+        )}
+      </div>
+      <div className="p-3">
+        <p className="truncate text-sm font-medium text-gray-900">{design.name}</p>
+        {detail && <p className="text-xs text-gray-500">{detail}</p>}
+      </div>
+    </Link>
+  );
+}

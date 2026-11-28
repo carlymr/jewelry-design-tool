@@ -89,7 +89,7 @@ export default function ImportPage() {
         onImported={(design: Design, notice: string | null) => {
           // The board reads this once on arrival and opens the new design.
           sessionStorage.setItem(IMPORTED_DESIGN_KEY, JSON.stringify({ design, notice }));
-          router.push("/");
+          router.push(`/design/${design.id}`);
         }}
         onMaterialsChanged={refresh}
         initialPhotos={seed?.photos}
