@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import GenericBadge from "@/components/GenericBadge";
 import { isGeneric } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
@@ -58,11 +59,11 @@ import {
 
 const MM_PER_INCH = 25.4;
 /** How far the laid-out strand may be from the target length before the
- * pricing page points it out. */
+ * pricing tab points it out. */
 const LENGTH_LEEWAY_IN = 1;
 const SETTINGS_KEY = "pricing-settings";
-// Working-copy draft persisted to localStorage so a design switch, reload, or
-// tab close can't lose an unsaved (and paid-for) generated listing — same
+// Working-copy draft persisted to localStorage so leaving the tab, a reload, or
+// a closed window can't lose an unsaved (and paid-for) generated listing — same
 // safety net as the design board's strand draft.
 const DRAFT_KEY = "pricing-draft";
 // Pricing inputs and the listing autosave to the design this long after the
@@ -125,6 +126,8 @@ function loadLocalSettings(key: string): Settings | null {
 
 interface Props {
   materials: Material[];
+  /** The design this page prices: the pricing tab of /design/[id]. */
+  designId: string;
 }
 
 /** Where the picker row's Etsy link goes: the public listing once the piece
@@ -168,12 +171,14 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-export default function PricingStudio({ materials }: Props) {
+export default function PricingStudio({ materials, designId }: Props) {
   // Settings and drafts are namespaced per account so nothing leaks between
   // sign-ins on a shared browser.
   const session = useSession();
   const settingsKey = `${SETTINGS_KEY}:${session?.user.id ?? "local"}`;
-  const draftKey = `${DRAFT_KEY}:${session?.user.id ?? "local"}`;
+  // One draft per design, so another design's unsaved pricing is never read
+  // or overwritten here.
+  const draftKey = `${DRAFT_KEY}:${session?.user.id ?? "local"}:${designId}`;
 
   const [designs, setDesigns] = useState<Design[]>([]);
   const [designsLoaded, setDesignsLoaded] = useState(false);
@@ -314,6 +319,15 @@ export default function PricingStudio({ materials }: Props) {
     try {
       const raw = localStorage.getItem(draftKey);
       if (raw) draftRef.current = JSON.parse(raw);
+      // Before drafts were kept per design there was one for the whole page.
+      // If it belongs to this design it's adopted; either way it's removed.
+      const oldKey = `${DRAFT_KEY}:${session?.user.id ?? "local"}`;
+      const old = localStorage.getItem(oldKey);
+      if (old) {
+        const parsed = JSON.parse(old) as PricingDraft;
+        if (!draftRef.current && parsed?.selectedId === designId) draftRef.current = parsed;
+        localStorage.removeItem(oldKey);
+      }
     } catch {
       // A corrupt draft shouldn't break the page.
     }
@@ -324,7 +338,9 @@ export default function PricingStudio({ materials }: Props) {
   useEffect(() => {
     try {
       if (!dirty) {
-        localStorage.removeItem(draftKey);
+        // Not before the design has loaded: until then the stored draft is the
+        // only copy, and leaving the tab early would lose it.
+        if (designsLoaded) localStorage.removeItem(draftKey);
       } else {
         localStorage.setItem(
           draftKey,
@@ -334,7 +350,7 @@ export default function PricingStudio({ materials }: Props) {
     } catch {
       // Quota/private-mode failures just lose the safety net, nothing else.
     }
-  }, [dirty, selectedId, laborHours, extras, listing, draftKey]);
+  }, [dirty, designsLoaded, selectedId, laborHours, extras, listing, draftKey]);
 
   const applyDesign = (design: Design) => {
     setSelectedId(design.id);
@@ -354,18 +370,16 @@ export default function PricingStudio({ materials }: Props) {
       .then((loaded) => {
         setDesigns(loaded);
         setDesignsLoaded(true);
+        const found = loaded.find((d) => d.id === designId);
+        if (!found) return; // rendered as "not in your list" below
+        applyDesign(found);
+        // An unsaved draft for this same design goes on top of the saved copy.
         const draft = draftRef.current;
-        const draftDesign = draft?.selectedId
-          ? loaded.find((d) => d.id === draft.selectedId)
-          : undefined;
-        if (draft && draftDesign) {
-          applyDesign(draftDesign);
+        if (draft && draft.selectedId === designId) {
           if (typeof draft.laborHours === "string") setLaborHours(draft.laborHours);
           if (Array.isArray(draft.extras)) setExtras(draft.extras);
           if (draft.listing !== undefined) setListing(draft.listing);
           setDirty(true);
-        } else if (loaded.length > 0) {
-          applyDesign(loaded[0]);
         }
       })
       .catch((e) =>
@@ -491,21 +505,6 @@ export default function PricingStudio({ materials }: Props) {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save the Etsy link");
     }
-  };
-
-  const switchDesign = async (id: string) => {
-    // Save the current design's pending edits first; only a failed save
-    // leaves anything to discard.
-    if (
-      dirty &&
-      !(await saveToDesign()) &&
-      !confirm(
-        `Couldn't save pricing/listing changes for "${design?.name ?? "this design"}". Discard them?`
-      )
-    )
-      return;
-    const next = designs.find((d) => d.id === id);
-    if (next) applyDesign(next);
   };
 
   // --- materials usage derived from the actual design ---
@@ -805,8 +804,14 @@ export default function PricingStudio({ materials }: Props) {
       // older write can't land last. The localStorage draft is the backstop.
       if (dirtyRef.current && workingRef.current.selectedId) {
         const snap = workingRef.current;
+        const stored = JSON.stringify(snap);
         (inflightRef.current ?? Promise.resolve(true))
           .then(() => writeWorking(snap))
+          .then(() => {
+            // Saved, so the draft has done its job. It's removed only if it's
+            // still this exact copy: the owner may already be back and editing.
+            if (localStorage.getItem(draftKey) === stored) localStorage.removeItem(draftKey);
+          })
           .catch(() => {});
       }
     },
@@ -837,16 +842,19 @@ export default function PricingStudio({ materials }: Props) {
     />
   );
 
-  if (designsLoaded && designs.length === 0) {
+  if (designsLoaded && !design) {
     return (
       <div className="space-y-4">
         {/* Connecting doesn't depend on having a design. */}
         {etsyBar}
         <div className="text-center py-12 text-gray-500">
-          <p className="mb-2">No saved designs yet.</p>
+          <p className="mb-2">That design isn&apos;t in your list.</p>
           <p className="text-sm">
-            Build and save a strand on the Design Board first — pricing works from
-            the actual beads in a design.
+            It may have been deleted. Pick one from{" "}
+            <Link href="/" className="text-purple-700 underline">
+              All designs
+            </Link>
+            .
           </p>
         </div>
       </div>
@@ -857,22 +865,9 @@ export default function PricingStudio({ materials }: Props) {
     <div className="space-y-4">
       {etsyBar}
 
-      {/* Design picker */}
+      {/* The design this tab is for */}
       <div className="bg-gray-50 p-4 rounded-lg flex flex-wrap items-center gap-3">
-        <select
-          value={selectedId ?? ""}
-          onChange={(e) => switchDesign(e.target.value)}
-          // Switching saves first; don't race a save that's already running.
-          disabled={saving}
-          className="px-3 py-2 border border-gray-300 rounded-md text-sm bg-white"
-        >
-          {designs.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-              {d.status && d.status !== "design" ? ` · ${DESIGN_STATUS_LABELS[d.status]}` : ""}
-            </option>
-          ))}
-        </select>
+        <h1 className="text-lg font-semibold text-gray-900">{design?.name ?? "Loading…"}</h1>
         {design && (
           <span className="text-sm text-gray-600">
             {design.beads?.length ?? 0} beads · {targetIn.toFixed(2)}&quot; long
@@ -1496,7 +1491,7 @@ export default function PricingStudio({ materials }: Props) {
             )}
             {beadUsage.length === 0 && extras.length === 0 && (
               <p className="text-sm text-gray-500 mb-3">
-                This design has no beads yet — add some on the Design Board.
+                This design has no beads yet — add some on the Board tab.
               </p>
             )}
             <div className="space-y-2">

@@ -194,3 +194,6 @@ export interface EtsyUpdateResult {
 
 export const updateEtsyListing = (req: EtsyUpdateRequest) =>
   call<EtsyUpdateResult>("/api/etsy/update", { method: "POST", body: JSON.stringify(req) });
+
+/** sessionStorage key for the page to return to after connecting Etsy. */
+export const ETSY_RETURN_KEY = "jdt-etsy-return";

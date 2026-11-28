@@ -1060,26 +1060,17 @@ export default function DesignBoard({
     setMirror(false);
   };
 
-  const switchDesign = (id: string) => {
-    if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
-    if (id === "") {
-      newDesign(true);
-      return;
-    }
-    const design = designs.find((d) => d.id === id);
-    if (design) loadDesign(design);
-  };
 
   // A design made from a photo (GRA-12) is saved already, so it opens as the
   // current design; the owner's unsaved changes to the old one are checked
   // before the dialog opens, not after the import has been created.
+  // Unsaved edits stay in this design's draft and are back on return, so
+  // starting an import asks nothing.
   const openImport = () => {
-    if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
     router.push("/import");
   };
 
   const openFromQueue = () => {
-    if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
     setImportNotice("");
     setPickingQueue(true);
   };
@@ -1092,7 +1083,6 @@ export default function DesignBoard({
   };
 
   const openFromEtsy = () => {
-    if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
     setImportNotice("");
     setPickingEtsy(true);
   };
@@ -1123,26 +1113,12 @@ export default function DesignBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const newDesign = (skipConfirm = false) => {
-    if (!skipConfirm && dirty && !confirm("Discard unsaved changes to the current design?"))
-      return;
-    setCurrentId(null);
-    setName("Untitled design");
-    setCustomTarget(null);
-    setBeads([]);
-    setDirty(false);
-    setSelection(null);
-    setInsertion(0);
-    history.reset();
-    setReplacingId(null);
-    setMirror(false);
-  };
-
   const saveDesign = async () => {
     setSaving(true);
     setError("");
     try {
       const fields = { name, target_length_mm: targetMm, beads };
+      const created = !currentId;
       let saved: Design;
       if (currentId) {
         saved = await updateDesign(currentId, fields);
@@ -1161,6 +1137,11 @@ export default function DesignBoard({
         setCurrentId(saved.id);
       }
       setDirty(false);
+      // A new design now has an address of its own, and with it a pricing tab.
+      // The move happens before the picture is made: the picture takes a
+      // moment, and an edit made while still on /design/new would be lost when
+      // the board reloads at the new address. The picture finishes behind it.
+      if (created) router.replace(`/design/${saved.id}`);
       // The list's picture (GRA-56). Written after the save, so a failed
       // picture never loses the design; the owner is told, and the design stays.
       try {
@@ -1199,7 +1180,15 @@ export default function DesignBoard({
       } catch {
         // A stale pin slot is harmless.
       }
-      newDesign(true);
+      // Its unsaved pricing draft goes with it (PricingStudio's per-design key).
+      try {
+        localStorage.removeItem(`pricing-draft:${session?.user.id ?? "local"}:${currentId}`);
+      } catch {
+        // A stale draft for a deleted design is never read.
+      }
+      // This page's design is gone, so back to the list.
+      setDirty(false);
+      router.push("/");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete design");
     }
@@ -1488,18 +1477,6 @@ export default function DesignBoard({
     >
       {/* Design toolbar */}
       <div className="bg-gray-50 p-4 rounded-lg flex flex-wrap items-center gap-3">
-        <select
-          value={currentId ?? ""}
-          onChange={(e) => switchDesign(e.target.value)}
-          className="px-3 py-2 border border-gray-300 rounded-md text-sm bg-white"
-        >
-          <option value="">+ New design</option>
-          {designs.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
-        </select>
         <button
           type="button"
           onClick={openImport}
@@ -1530,6 +1507,7 @@ export default function DesignBoard({
           }}
           className="px-3 py-2 border border-gray-300 rounded-md text-sm flex-1 min-w-40"
           placeholder="Design name"
+          aria-label="Design name"
         />
         <label className="text-sm text-gray-600 flex items-center gap-2">
           Target

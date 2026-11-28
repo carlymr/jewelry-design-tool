@@ -15,11 +15,12 @@ import {
   type EtsyPublishResult,
   type EtsyShopInfo,
 } from "@/lib/etsy";
+import { ETSY_RETURN_KEY } from "@/lib/etsy";
 import type { PricingSettings } from "@/lib/settings";
 import { NECKLACE_MIN_MM } from "@/lib/strand-layout";
 import type { Design, DesignListing } from "@/lib/types";
 
-// Etsy on the pricing page (GRA-37). EtsyConnectionBar sits at the top of
+// Etsy on a design's pricing tab (GRA-37). EtsyConnectionBar sits at the top of
 // the page (connect / disconnect, always visible); EtsyPublish lives on the
 // listing card and publishes the current listing to the connected shop as a
 // draft. PricingStudio loads the shop info once and passes it to both.
@@ -29,7 +30,7 @@ import type { Design, DesignListing } from "@/lib/types";
 
 type ConnectedShop = Extract<EtsyShopInfo, { connected: true }>;
 
-/** Connection status for the top of the pricing page. `shop` is null while
+/** Connection status for the top of the pricing tab. `shop` is null while
  * loading; `onChange` receives the new state after a disconnect. */
 export function EtsyConnectionBar({
   shop,
@@ -49,7 +50,15 @@ export function EtsyConnectionBar({
     setBusy(true);
     setError("");
     try {
-      window.location.href = await startEtsyConnect();
+      const url = await startEtsyConnect();
+      // Etsy sends the browser back to a fixed address; this is how the
+      // callback page finds its way back to the design the owner was on.
+      try {
+        sessionStorage.setItem(ETSY_RETURN_KEY, window.location.pathname);
+      } catch {
+        // Without it the callback returns to the design list.
+      }
+      window.location.href = url;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't start the Etsy connection");
       setBusy(false);

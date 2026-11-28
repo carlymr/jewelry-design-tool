@@ -11,7 +11,6 @@ const LINKS = [
   { href: "/", label: "Designs", short: "Designs" },
   { href: "/inventory", label: "Inventory", short: "Inventory" },
   { href: "/add", label: "Add photos", short: "Add" },
-  { href: "/pricing", label: "Pricing & Listing", short: "Pricing" },
 ];
 
 export default function NavBar() {
