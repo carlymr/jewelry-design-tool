@@ -480,7 +480,7 @@ export default function PricingStudio({ materials }: Props) {
       // Linking a listing implies the piece is listed, unless it's already sold.
       await patchDesign(design.id, {
         etsy_listing_url: url || null,
-        ...(url && (status === "design" || status === "finished")
+        ...(url && (status === "design" || status === "construction" || status === "finished")
           ? { status: "listed" as const }
           : {}),
       });

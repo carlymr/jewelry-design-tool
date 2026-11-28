@@ -30,7 +30,7 @@ export default function NavBar() {
             key={link.href}
             href={link.href}
             className={`text-sm h-full flex items-center border-b-2 ${
-              pathname === link.href
+              pathname === link.href || (link.href === "/" && pathname.startsWith("/design/"))
                 ? "border-purple-600 text-purple-700 font-medium"
                 : "border-transparent text-gray-600 hover:text-gray-900"
             }`}

@@ -13,8 +13,11 @@ export default function DesignEditorPage({ initialDesignId }: { initialDesignId:
   return (
     <main className="max-w-screen-2xl mx-auto p-6">
       <div className="mb-6">
-        <Link href="/" className="text-sm text-purple-700 hover:text-purple-900">
-          ← Designs
+        <Link
+          href="/"
+          className="-ml-1 inline-flex min-h-11 items-center px-1 text-sm text-purple-700 hover:text-purple-900"
+        >
+          ← All designs
         </Link>
         <h1 className="mt-1 text-3xl font-bold text-gray-900 mb-2">Design Board</h1>
         <p className="text-gray-600">

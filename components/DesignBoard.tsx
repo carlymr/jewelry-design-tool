@@ -159,7 +159,9 @@ export default function DesignBoard({
   // Drafts are namespaced per account so nothing leaks between sign-ins on
   // a shared browser.
   const session = useSession();
-  const draftKey = `${DRAFT_KEY}:${session?.user.id ?? "local"}`;
+  // One draft per route (GRA-55): opening another design can't reach this
+  // design's unsaved edits, and this design's edits can't overwrite another's.
+  const draftKey = `${DRAFT_KEY}:${session?.user.id ?? "local"}:${initialDesignId ?? "new"}`;
 
   // --- design state (working copy) ---
   const [designs, setDesigns] = useState<Design[]>([]);
@@ -314,6 +316,12 @@ export default function DesignBoard({
   // Set when the draft is the design being opened, so the list load doesn't
   // overwrite the unsaved edits with the saved copy.
   const draftIsOpenDesign = useRef(false);
+  // Set when a draft is left in storage unread (it belongs to another design),
+  // so the clean-state persist below doesn't delete it.
+  const draftSkipped = useRef(false);
+  // Set when an import handed its saved design over, so the list load doesn't
+  // load the same design again and reset its history.
+  const handedOff = useRef(false);
   useEffect(() => {
     if (draftRestored.current) return;
     draftRestored.current = true;
@@ -322,9 +330,12 @@ export default function DesignBoard({
       if (!raw) return;
       const draft = JSON.parse(raw);
       if (!Array.isArray(draft.beads)) return;
-      // Opening a different design from the list: that design's own draft is
-      // the only one that belongs here. Anything else is left for its owner.
-      if (initialDesignId && draft.currentId !== initialDesignId) return;
+      // A draft restores only for the design this route opens (or, on a new
+      // design, a draft that never belonged to a saved one).
+      if ((draft.currentId ?? null) !== initialDesignId) {
+        draftSkipped.current = true;
+        return;
+      }
       draftIsOpenDesign.current = typeof draft.currentId === "string";
       setCurrentId(typeof draft.currentId === "string" ? draft.currentId : null);
       setName(typeof draft.name === "string" ? draft.name : "Untitled design");
@@ -342,7 +353,7 @@ export default function DesignBoard({
   useEffect(() => {
     try {
       if (!dirty) {
-        localStorage.removeItem(draftKey);
+        if (!draftSkipped.current) localStorage.removeItem(draftKey);
       } else {
         localStorage.setItem(
           draftKey,
@@ -381,10 +392,16 @@ export default function DesignBoard({
         setDesigns(list);
         // Opening a design from the list shows its saved copy, unless the
         // unsaved draft of that same design is already on the board.
-        if (initialDesignId && !draftIsOpenDesign.current) {
+        // A design handed over from the import is already on the board.
+        if (initialDesignId && !draftIsOpenDesign.current && !handedOff.current) {
           const design = list.find((d) => d.id === initialDesignId);
           if (design) loadDesign(design);
-          else setError("That design isn't in your list.");
+          else {
+            // A bad or deleted id: open a new design rather than a blank board
+            // that would save under the wrong address.
+            setImportNotice("That design isn't in your list, so a new one is open.");
+            router.replace("/design/new");
+          }
         }
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load designs"));
@@ -1092,6 +1109,7 @@ export default function DesignBoard({
     const raw = sessionStorage.getItem(IMPORTED_DESIGN_KEY);
     if (!raw) return;
     sessionStorage.removeItem(IMPORTED_DESIGN_KEY);
+    handedOff.current = true;
     try {
       const { design, notice } = JSON.parse(raw) as { design: Design; notice: string | null };
       setDesigns((prev) => [design, ...prev.filter((d) => d.id !== design.id)]);
