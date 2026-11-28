@@ -1,28 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizedUser } from "@/lib/api-token";
-import { etsyAccess, EtsyError, etsyErrorResponse, ownedListing } from "@/lib/etsy-server";
+import { EtsyError, etsyErrorResponse, openImageToken } from "@/lib/etsy-server";
 
-// GET ?id=&image=: the bytes of one image on the connected shop's listing
-// (GRA-53). The image is looked up among the listing's own images first, so
-// this never fetches an arbitrary URL.
+// GET ?t=: the bytes of one photo of the connected shop's listing (GRA-53).
+// `t` is a token from /api/etsy/listing, sealed for this caller, so the route
+// only ever fetches a photo URL that Etsy reported for a listing in their shop
+// and makes no Etsy API call of its own (GRA-58: re-checking the listing for
+// every photo ran into Etsy's per-second limit).
 
 export const maxDuration = 30;
 
 export async function GET(request: NextRequest) {
   const user = await authorizedUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
-  const id = request.nextUrl.searchParams.get("id") ?? "";
-  const image = request.nextUrl.searchParams.get("image") ?? "";
-  if (!/^\d+$/.test(id) || !/^\d+$/.test(image)) {
-    return NextResponse.json({ error: "Invalid image." }, { status: 400 });
-  }
   try {
-    const access = await etsyAccess(request.headers.get("authorization")!, user.id);
-    if (!access) throw new EtsyError(400, "Connect your Etsy shop first (or reconnect).");
-    const listing = await ownedListing(access, Number(id));
-    const match = listing.images.find((i) => i.listing_image_id === Number(image));
-    if (!match) throw new EtsyError(404, "That image isn't on the listing.");
-    const res = await fetch(match.url_fullxfull);
+    const url = openImageToken(request.nextUrl.searchParams.get("t") ?? "", user.id);
+    const res = await fetch(url);
     if (!res.ok) throw new EtsyError(502, `Couldn't download the image (${res.status}).`);
     return new Response(await res.arrayBuffer(), {
       headers: {

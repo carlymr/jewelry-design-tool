@@ -2,14 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
+import { etsyListingIds, type EtsyListingSummary } from "@/lib/etsy";
 import { listDesigns } from "@/lib/designs";
 import { designPhotoUrls } from "@/lib/design-photos";
 import {
   identifyQueueItem,
   listImportQueue,
+  queueEtsyListing,
+  queueLabel,
   queueThumbnailUrls,
   removeImportQueueItem,
   type ImportQueueItem,
@@ -33,10 +35,11 @@ export default function DesignList() {
   const [queueThumbs, setQueueThumbs] = useState<Record<string, string>>({});
   const [showArchived, setShowArchived] = useState(false);
   const [error, setError] = useState("");
-  // Starting a design from an existing Etsy listing (GRA-53); the review
-  // itself runs on /import.
-  const router = useRouter();
+  // Existing Etsy listings are queued in bulk (GRA-58): each one's photos and
+  // details go into the queue, to be identified and reviewed like a phone set.
   const [pickingEtsy, setPickingEtsy] = useState(false);
+  // Progress and result of queueing Etsy listings, shown above the list.
+  const [etsyStatus, setEtsyStatus] = useState("");
 
   const load = useCallback(() => {
     setError("");
@@ -59,14 +62,23 @@ export default function DesignList() {
   const { materials, loading: materialsLoading } = useMaterials();
   const [identifying, setIdentifying] = useState<string | null>(null);
   const failedIds = useRef(new Set<string>());
+  // Sets identified during this visit. Reloads can land out of order (bulk
+  // queueing reloads too), and a stale one must not send a set through again.
+  const identifiedIds = useRef(new Set<string>());
   const [queueNotice, setQueueNotice] = useState("");
   useEffect(() => {
     if (!queue || materialsLoading || identifying) return;
-    const next = queue.find((i) => !i.identified_at && !failedIds.current.has(i.id));
+    const next = queue.find(
+      (i) =>
+        !i.identified_at && !failedIds.current.has(i.id) && !identifiedIds.current.has(i.id)
+    );
     if (!next) return;
     setIdentifying(next.id);
     identifyQueueItem(next, materials)
-      .then(() => load())
+      .then(() => {
+        identifiedIds.current.add(next.id);
+        return load();
+      })
       .catch((e) => {
         failedIds.current.add(next.id);
         setQueueNotice(
@@ -76,8 +88,32 @@ export default function DesignList() {
       .finally(() => setIdentifying(null));
   }, [queue, materials, materialsLoading, identifying, load]);
 
+  // Queues the chosen listings one at a time: each downloads its photos through
+  // our server, so running them together would only make failures harder to
+  // read. The list reloads after each, so rows appear (and identifying starts)
+  // while the rest are still being added.
+  const queueFromEtsy = async (listings: EtsyListingSummary[]) => {
+    setPickingEtsy(false);
+    const failed: string[] = [];
+    for (const [i, listing] of listings.entries()) {
+      setEtsyStatus(`Adding ${i + 1} of ${listings.length} from Etsy…`);
+      try {
+        await queueEtsyListing(listing.listing_id);
+        await load();
+      } catch (e) {
+        failed.push(`${listing.title} (${e instanceof Error ? e.message : "unknown error"})`);
+      }
+    }
+    const added = listings.length - failed.length;
+    setEtsyStatus(
+      failed.length === 0
+        ? `Added ${added} from Etsy. They're identified while this page is open.`
+        : `Added ${added} of ${listings.length} from Etsy. Couldn't add: ${failed.join("; ")}.`
+    );
+  };
+
   const discard = async (item: ImportQueueItem) => {
-    if (!confirm(`Discard "${item.description || "this set"}" and its photos?`)) return;
+    if (!confirm(`Discard "${queueLabel(item)}" and its photos?`)) return;
     setQueueNotice("");
     try {
       await removeImportQueueItem(item);
@@ -144,12 +180,22 @@ export default function DesignList() {
 
       {pickingEtsy && (
         <EtsyListingPicker
-          title="Create a design from an Etsy listing"
+          title="Queue Etsy listings to review"
+          manyLabel="Add to queue"
           onClose={() => setPickingEtsy(false)}
-          onPick={(listing) => router.push(`/import?etsy=${listing.listing_id}`)}
+          onPickMany={queueFromEtsy}
+          hiddenIds={etsyListingIds([
+            ...(designs ?? []).map((d) => d.etsy_listing_url),
+            ...(queue ?? []).map((i) => i.etsy?.url),
+          ])}
         />
       )}
 
+      {etsyStatus && (
+        <p role="status" className="mb-4 text-sm text-gray-700">
+          {etsyStatus}
+        </p>
+      )}
       {error && (
         <div role="alert" className="mb-4 flex items-center justify-between gap-3 text-sm text-red-700">
           <span>Couldn&apos;t load your designs. {error}</span>
@@ -205,7 +251,8 @@ export default function DesignList() {
                         <div className="h-14 w-14 shrink-0 rounded-md bg-gray-100" />
                       )}
                       <span className="min-w-0 flex-1 truncate text-sm text-gray-900">
-                        {item.description || "No description"}
+                        {queueLabel(item)}
+                        {item.etsy && <span className="ml-2 text-xs text-gray-500">Etsy</span>}
                       </span>
                       <span className="shrink-0 text-xs text-gray-600">
                         {item.identified_at
@@ -219,7 +266,7 @@ export default function DesignList() {
                       type="button"
                       onClick={() => discard(item)}
                       disabled={identifying === item.id}
-                      aria-label={`Discard ${item.description || "queued item"}, ${item.photo_paths.length} ${item.photo_paths.length === 1 ? "photo" : "photos"}`}
+                      aria-label={`Discard ${queueLabel(item)}, ${item.photo_paths.length} ${item.photo_paths.length === 1 ? "photo" : "photos"}`}
                       title="Discard"
                       className="flex min-h-11 min-w-11 items-center justify-center text-gray-600 hover:text-red-700 disabled:opacity-40"
                     >

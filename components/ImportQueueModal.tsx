@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import {
   listImportQueue,
+  queueLabel,
   queueThumbnailUrls,
   removeImportQueueItem,
   type ImportQueueItem,
@@ -98,7 +99,7 @@ export default function ImportQueueModal({ onPick, onClose }: Props) {
                   )}
                   <div className="flex-1 min-w-0">
                     <span className="block text-sm text-gray-900 truncate">
-                      {item.description || "No description"}
+                      {queueLabel(item)}
                     </span>
                     <span className="block text-xs text-gray-500">
                       {item.photo_paths.length} photo{item.photo_paths.length === 1 ? "" : "s"} ·{" "}
@@ -110,7 +111,7 @@ export default function ImportQueueModal({ onPick, onClose }: Props) {
                   type="button"
                   onClick={() => discard(item)}
                   className="p-2 mr-2 text-gray-400 hover:text-red-700"
-                  aria-label={`Discard ${item.description || "queued item"}, ${item.photo_paths.length} photos`}
+                  aria-label={`Discard ${queueLabel(item)}, ${item.photo_paths.length} photos`}
                   title="Discard"
                 >
                   <Trash2 className="w-4 h-4" />

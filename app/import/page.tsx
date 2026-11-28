@@ -4,11 +4,11 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PieceImport from "@/components/PieceImport";
-import { fetchEtsyListing, fetchEtsyListingImage } from "@/lib/etsy";
+import { loadEtsySeed, type EtsyOrigin } from "@/lib/etsy-import";
 import { listImportQueue, loadImportQueuePhotos, type ImportQueueItem } from "@/lib/import-queue";
 import { IMPORTED_DESIGN_KEY } from "@/lib/piece-import";
 import { useMaterials } from "@/lib/useMaterials";
-import type { Design } from "@/lib/types";
+import type { Design, DesignListing } from "@/lib/types";
 
 // The photo import as its own page (GRA-54), so the design board isn't on
 // screen behind it. `?queue=<id>` opens a queued set, and `?etsy=<listing id>`
@@ -19,8 +19,18 @@ interface Seed {
   photos: File[];
   description: string | null;
   etsyUrl?: string;
+  /** The design's starting name and saved listing, from an Etsy listing. */
+  name?: string;
+  etsyListing?: DesignListing;
   queueItem?: ImportQueueItem;
 }
+
+/** The seed fields a design takes from its Etsy listing. */
+const fromOrigin = (o: EtsyOrigin) => ({
+  etsyUrl: o.url,
+  name: o.name,
+  etsyListing: o.listing ?? undefined,
+});
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "unknown error");
 
@@ -39,17 +49,17 @@ export default function ImportPage() {
       if (queueId) {
         const item = (await listImportQueue()).find((i) => i.id === queueId);
         if (!item) throw new Error("That queue item is no longer there.");
-        return { photos: await loadImportQueuePhotos(item), description: item.description, queueItem: item };
+        return {
+          photos: await loadImportQueuePhotos(item),
+          description: item.description,
+          queueItem: item,
+          // A queued Etsy listing carries the same details a direct import does.
+          ...(item.etsy ? fromOrigin(item.etsy) : {}),
+        };
       }
       if (etsyId) {
-        const detail = await fetchEtsyListing(Number(etsyId));
-        // Identify takes 1–4 photos, so the first four of the listing are used.
-        const photos = await Promise.all(
-          detail.image_ids
-            .slice(0, 4)
-            .map((imageId, i) => fetchEtsyListingImage(detail.listing_id, imageId, i))
-        );
-        return { photos, description: detail.title.slice(0, 300), etsyUrl: detail.url };
+        const etsy = await loadEtsySeed(Number(etsyId));
+        return { photos: etsy.photos, description: etsy.description, ...fromOrigin(etsy.origin) };
       }
       return null;
     };
@@ -95,6 +105,8 @@ export default function ImportPage() {
         initialPhotos={seed?.photos}
         initialDescription={seed?.description ?? undefined}
         etsyListingUrl={seed?.etsyUrl}
+        initialName={seed?.name}
+        etsyListing={seed?.etsyListing}
         queueItem={seed?.queueItem}
       />
     </main>

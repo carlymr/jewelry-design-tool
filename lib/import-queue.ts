@@ -9,7 +9,8 @@ import {
   type IdentifyResult,
 } from "./identify";
 import { identifyPhotos } from "./piece-import";
-import type { Material } from "./types";
+import { loadEtsySeed, type EtsyOrigin } from "./etsy-import";
+import { MAX_DESIGN_PHOTOS, type Material } from "./types";
 
 // The import queue (GRA-54): photos taken on a phone, kept until they're
 // reviewed on a laptop. Items are rows in import_queue (migration 0019); the
@@ -18,7 +19,7 @@ import type { Material } from "./types";
 
 /** The most photos one queue item holds. More than identify takes, so the
  * extra photos are kept for listing, and identify is sent the first few. */
-export const MAX_QUEUE_PHOTOS = 5;
+export const MAX_QUEUE_PHOTOS = MAX_DESIGN_PHOTOS;
 
 export interface ImportQueueItem {
   id: string;
@@ -28,9 +29,17 @@ export interface ImportQueueItem {
   /** The identify result, once the set has been identified (migration 0020). */
   identification: IdentifyResult | null;
   identified_at: string | null;
+  /** Set when the set came from an Etsy listing (migration 0024): what its
+   * design keeps from the listing. Null for phone sets. */
+  etsy: EtsyOrigin | null;
 }
 
-const QUEUE_COLUMNS = "id, description, photo_paths, created_at, identification, identified_at";
+/** What a queued set is called: its Etsy listing's title, or the owner's note. */
+export const queueLabel = (item: ImportQueueItem) =>
+  item.etsy?.name || item.description || "No description";
+
+const QUEUE_COLUMNS =
+  "id, description, photo_paths, created_at, identification, identified_at, etsy";
 
 export async function listImportQueue(): Promise<ImportQueueItem[]> {
   const { data, error } = await getSupabase()
@@ -45,7 +54,8 @@ export async function listImportQueue(): Promise<ImportQueueItem[]> {
  * photos are removed, so a failed add leaves nothing behind. */
 export async function addToImportQueue(
   description: string | null,
-  files: File[]
+  files: File[],
+  etsy: EtsyOrigin | null = null
 ): Promise<ImportQueueItem> {
   if (files.length === 0 || files.length > MAX_QUEUE_PHOTOS) {
     throw new Error(`Add between 1 and ${MAX_QUEUE_PHOTOS} photos.`);
@@ -58,7 +68,7 @@ export async function addToImportQueue(
     }
     const { data, error } = await getSupabase()
       .from("import_queue")
-      .insert({ id, description: description || null, photo_paths: paths })
+      .insert({ id, description: description || null, photo_paths: paths, etsy })
       .select(QUEUE_COLUMNS)
       .single();
     if (error) throw new Error(error.message);
@@ -67,6 +77,15 @@ export async function addToImportQueue(
     await deleteDesignPhotos(paths).catch(() => {});
     throw e;
   }
+}
+
+/** Queues one of the shop's Etsy listings (GRA-58): its photos are copied
+ * into the queue with the listing's details, to be identified and reviewed
+ * later like a phone set. */
+export async function queueEtsyListing(listingId: number): Promise<ImportQueueItem> {
+  const seed = await loadEtsySeed(listingId);
+  if (seed.photos.length === 0) throw new Error("That listing has no photos.");
+  return addToImportQueue(seed.description, seed.photos, seed.origin);
 }
 
 /** A display URL for each item's first photo, keyed by item id. */

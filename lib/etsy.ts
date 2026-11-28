@@ -133,8 +133,23 @@ export interface EtsyListingDetail {
   title: string;
   description: string;
   url: string;
-  image_ids: number[];
+  tags: string[];
+  materials: string[];
+  /** Null when the listing has no single price. */
+  price: number | null;
+  /** One token per photo, in order, for fetchEtsyListingImage. Short-lived. */
+  image_tokens: string[];
 }
+
+/** The listing id in an Etsy listing URL (…/listing/123456789/…), or null. */
+export function etsyListingId(url: string | null | undefined): number | null {
+  const m = url ? /\/listing\/(\d+)/.exec(url) : null;
+  return m ? Number(m[1]) : null;
+}
+
+/** The ids of the listings these URLs point at. */
+export const etsyListingIds = (urls: (string | null | undefined)[]) =>
+  new Set(urls.map(etsyListingId).filter((id): id is number => id !== null));
 
 export const fetchEtsyListings = (offset: number) =>
   call<{ count: number; offset: number; results: EtsyListingSummary[] }>(
@@ -145,8 +160,8 @@ export const fetchEtsyListing = (id: number) =>
   call<EtsyListingDetail>(`/api/etsy/listing?id=${id}`);
 
 /** One image of a listing, as a File named for its position. */
-export async function fetchEtsyListingImage(listingId: number, imageId: number, index: number): Promise<File> {
-  const res = await fetch(`/api/etsy/listing-image?id=${listingId}&image=${imageId}`, {
+export async function fetchEtsyListingImage(listingId: number, token: string, index: number): Promise<File> {
+  const res = await fetch(`/api/etsy/listing-image?t=${encodeURIComponent(token)}`, {
     headers: await apiHeaders(),
   });
   if (!res.ok) {

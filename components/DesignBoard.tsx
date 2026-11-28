@@ -28,7 +28,7 @@ import MaterialDetailModal from "@/components/MaterialDetail";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
 import ImportQueueModal from "@/components/ImportQueueModal";
 import type { ImportQueueItem } from "@/lib/import-queue";
-import type { EtsyListingSummary } from "@/lib/etsy";
+import { etsyListingIds, type EtsyListingSummary } from "@/lib/etsy";
 import { saveDesignThumbnail } from "@/lib/design-thumbnail";
 import { IMPORTED_DESIGN_KEY } from "@/lib/piece-import";
 import { useRouter } from "next/navigation";
@@ -2433,6 +2433,7 @@ export default function DesignBoard({
           title="Create a design from an Etsy listing"
           onClose={() => setPickingEtsy(false)}
           onPick={importFromEtsy}
+          hiddenIds={etsyListingIds(designs.map((d) => d.etsy_listing_url))}
         />
       )}
 
