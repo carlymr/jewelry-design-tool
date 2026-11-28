@@ -21,7 +21,13 @@ import {
 } from "lucide-react";
 import BeadSwatch from "@/components/BeadSwatch";
 import EtsyPublish, { EtsyConnectionBar } from "@/components/EtsyPublish";
-import { CURRENT_ERA_WHEN_MADE, fetchEtsyShop, type EtsyShopInfo } from "@/lib/etsy";
+import EtsyListingPicker from "@/components/EtsyListingPicker";
+import {
+  CURRENT_ERA_WHEN_MADE,
+  fetchEtsyShop,
+  type EtsyListingSummary,
+  type EtsyShopInfo,
+} from "@/lib/etsy";
 import { useSession } from "@/components/AuthGate";
 import { apiHeaders } from "@/lib/auth";
 import { listDesigns, updateDesign } from "@/lib/designs";
@@ -198,6 +204,7 @@ export default function PricingStudio({ materials }: Props) {
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [etsyUrlInput, setEtsyUrlInput] = useState("");
+  const [pickingListing, setPickingListing] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   // Etsy connection (GRA-37), loaded once for the page: the bar at the top
@@ -460,9 +467,9 @@ export default function PricingStudio({ materials }: Props) {
     }
   };
 
-  const saveEtsyUrl = async () => {
+  const saveEtsyUrl = async (value = etsyUrlInput) => {
     if (!design) return;
-    const url = etsyUrlInput.trim();
+    const url = value.trim();
     if (url === (design.etsy_listing_url ?? "")) return;
     if (url && !/^https:\/\/([\w-]+\.)*etsy\.com\//i.test(url)) {
       setError("That doesn't look like an Etsy link — paste the listing's https://www.etsy.com/… URL.");
@@ -877,7 +884,7 @@ export default function PricingStudio({ materials }: Props) {
               type="url"
               value={etsyUrlInput}
               onChange={(e) => setEtsyUrlInput(e.target.value)}
-              onBlur={saveEtsyUrl}
+              onBlur={() => saveEtsyUrl()}
               onKeyDown={(e) => {
                 if (e.key === "Enter") e.currentTarget.blur();
               }}
@@ -885,6 +892,15 @@ export default function PricingStudio({ materials }: Props) {
               aria-label="Etsy listing URL"
               className="flex-1 min-w-0 px-2 py-1.5 border border-gray-300 rounded-md text-sm bg-white"
             />
+            {etsyShop?.connected && (
+              <button
+                type="button"
+                onClick={() => setPickingListing(true)}
+                className="px-2 py-1.5 text-sm text-purple-700 hover:text-purple-900 whitespace-nowrap"
+              >
+                Find on Etsy…
+              </button>
+            )}
             {design.etsy_listing_url && (
               <a
                 href={etsyLinkHref(design.etsy_listing_url, status)}
@@ -901,6 +917,17 @@ export default function PricingStudio({ materials }: Props) {
               </a>
             )}
           </div>
+        )}
+        {pickingListing && (
+          <EtsyListingPicker
+            title="Link an Etsy listing"
+            onClose={() => setPickingListing(false)}
+            onPick={(listing: EtsyListingSummary) => {
+              setPickingListing(false);
+              setEtsyUrlInput(listing.url);
+              saveEtsyUrl(listing.url);
+            }}
+          />
         )}
         {/* Autosave status; doubles as Save now / Retry. */}
         <button

@@ -9,6 +9,7 @@ import { GENERIC_CATALOG, isGeneric } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
 import { namingIssue } from "@/lib/naming";
 import { genericsForIdentify, inventoryForIdentify, lotsForIdentify } from "@/lib/identify";
+import { updateDesign } from "@/lib/designs";
 import {
   createImportedDesign,
   identifyPhotos,
@@ -31,6 +32,11 @@ interface Props {
   onClose: () => void;
   onImported: (design: Design, notice: string | null) => void;
   onMaterialsChanged: () => Promise<void>;
+  /** Start from an existing Etsy listing (GRA-53): its photos, a description
+   * hint, and the listing link recorded on the new design. */
+  initialPhotos?: File[];
+  initialDescription?: string;
+  etsyListingUrl?: string;
 }
 
 const PHOTO_TIPS =
@@ -39,10 +45,18 @@ const PHOTO_TIPS =
 const sizeLabel = (v: BeadVisual | null | undefined) =>
   v ? `${v.length_mm} × ${v.width_mm} mm` : null;
 
-export default function PieceImport({ materials, onClose, onImported, onMaterialsChanged }: Props) {
+export default function PieceImport({
+  materials,
+  onClose,
+  onImported,
+  onMaterialsChanged,
+  initialPhotos,
+  initialDescription,
+  etsyListingUrl,
+}: Props) {
   const [step, setStep] = useState<"capture" | "review">("capture");
-  const [description, setDescription] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
+  const [description, setDescription] = useState(initialDescription ?? "");
+  const [files, setFiles] = useState<File[]>(initialPhotos ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [plan, setPlan] = useState<ReviewPlan | null>(null);
@@ -261,14 +275,29 @@ export default function PieceImport({ materials, onClose, onImported, onMaterial
     try {
       const nextPlan = { ...plan, lengthIn };
       await resolveMaterials(nextPlan, lots, resolved.current);
-      const { design, photoError, skipped } = await createImportedDesign(
+      const created = await createImportedDesign(
         nextPlan,
         resolved.current,
         keepPhotos ? files : []
       );
+      let design = created.design;
+      let linkError: string | null = null;
+      if (etsyListingUrl) {
+        // The piece is already on Etsy, so it goes straight to Listed.
+        try {
+          design = await updateDesign(design.id, {
+            etsy_listing_url: etsyListingUrl,
+            status: "listed",
+          });
+        } catch (e) {
+          linkError = e instanceof Error ? e.message : "the link could not be saved";
+        }
+      }
+      const { photoError, skipped } = created;
       const notes = [
         skipped > 0 ? `${skipped} strand element${skipped === 1 ? "" : "s"} left out` : null,
         photoError ? `Design saved, but its photos failed: ${photoError}` : null,
+        linkError ? `Design saved, but its Etsy link failed: ${linkError}` : null,
       ].filter(Boolean);
       onImported(design, notes.length ? notes.join(". ") : null);
     } catch (e) {
