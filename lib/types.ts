@@ -198,6 +198,10 @@ export interface DesignBead {
    * meaningful on a cabochon; the pair draws and hangs as one pendant and
    * the bezel draws down stock like a placed element. */
   setting_id?: string;
+  /** The bail material this cabochon hangs from (GRA-61). Only meaningful on
+   * a cabochon that isn't set in a bezel; the pair draws as one pendant and
+   * the bail draws down stock like a placed element. */
+  bail_id?: string;
 }
 
 /** An off-board material used by a design (clasp, wire, etc.). */

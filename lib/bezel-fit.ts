@@ -1,4 +1,5 @@
 import type { BeadVisual } from "./bead-visual";
+import { beadLengthMm, CABOCHON_ADVANCE_MM } from "./strand-spacing";
 import type { DesignBead, Material } from "./types";
 
 // Which bezel settings a cabochon can be set into (GRA-29). Pure functions
@@ -98,4 +99,35 @@ export function resolveSetting(
   if (materialById.get(bead.material_id)?.visual?.shape !== "cabochon") return undefined;
   const setting = materialById.get(bead.setting_id);
   return setting?.visual?.shape === "bezel" ? setting : undefined;
+}
+
+/** The bail a placed cabochon actually hangs from (GRA-61): `bail_id` resolved
+ * to a material, while the bead's material is still a cabochon, the bail still
+ * exists as a bail, and the stone isn't set in a bezel (a set stone hangs from
+ * its bezel's loop, so the setting wins). A stale id resolves to nothing, the
+ * same way a stale setting does. */
+export function resolveBail(
+  bead: DesignBead,
+  materialById: Map<string, Material>
+): Material | undefined {
+  if (!bead.bail_id) return undefined;
+  if (materialById.get(bead.material_id)?.visual?.shape !== "cabochon") return undefined;
+  if (resolveSetting(bead, materialById)) return undefined;
+  const bail = materialById.get(bead.bail_id);
+  return bail?.visual?.shape === "bail" ? bail : undefined;
+}
+
+/** The hardware a placed cabochon is mounted in or on: its bezel setting, or
+ * its bail. Counted as used material wherever placed elements are. */
+export const resolveMount = (bead: DesignBead, materialById: Map<string, Material>) =>
+  resolveSetting(bead, materialById) ?? resolveBail(bead, materialById);
+
+/** How far a placed element advances the strand, in mm: the one measure the
+ * board and the pricing tab share. A stone in a bezel takes its bail loop's
+ * width; a stone on a bail takes the bail's; anything else its own. */
+export function advanceMm(bead: DesignBead, materialById: Map<string, Material>): number {
+  if (resolveSetting(bead, materialById)) return CABOCHON_ADVANCE_MM;
+  const bail = resolveBail(bead, materialById);
+  if (bail?.visual) return bail.visual.length_mm;
+  return beadLengthMm(materialById.get(bead.material_id));
 }
