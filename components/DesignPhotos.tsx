@@ -9,9 +9,11 @@ const URL_REFRESH_MS = 50 * 60 * 1000;
 
 // The design's photos on the board (GRA-62): a compact row of thumbnails, each
 // opening at full size, so the strand can be compared with the real piece.
-// Renders nothing when the design has no photos or none could be loaded.
+// Renders nothing when the design has no photos or none could be loaded; while
+// the URLs load, each photo holds its place so the strand doesn't shift.
 export default function DesignPhotos({ paths }: { paths: string[] }) {
-  const [urls, setUrls] = useState<Record<string, string>>({});
+  // null until the first load settles.
+  const [urls, setUrls] = useState<Record<string, string> | null>(null);
   const [zoomed, setZoomed] = useState<number | null>(null);
   const key = paths.join("\n");
 
@@ -27,7 +29,9 @@ export default function DesignPhotos({ paths }: { paths: string[] }) {
         .then((next) => {
           if (!stale) setUrls(next);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!stale) setUrls((prev) => prev ?? {});
+        });
     };
     load();
     const timer = setInterval(load, URL_REFRESH_MS);
@@ -38,30 +42,40 @@ export default function DesignPhotos({ paths }: { paths: string[] }) {
   }, [key]);
 
   // In the design's own order (first is primary), skipping any that are gone.
-  const photos = paths.map((p) => urls[p]).filter((u): u is string => !!u);
-  if (photos.length === 0) return null;
+  const shown = urls ? paths.filter((p) => urls[p]) : paths;
+  const photos = urls ? shown.map((p) => urls[p]) : [];
+  if (shown.length === 0) return null;
 
   return (
     <div className="flex items-center gap-2 overflow-x-auto rounded-lg border border-gray-200 bg-white p-2">
       <span className="shrink-0 text-xs font-medium text-gray-600">Photos</span>
-      {photos.map((src, i) => (
-        <button
-          key={src}
-          type="button"
-          onClick={() => setZoomed(i)}
-          title="View at full size"
-          aria-label={`View photo ${i + 1} of ${photos.length} at full size`}
-          className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={src}
-            alt=""
-            className="h-14 w-14 rounded-md border border-gray-200 object-cover"
+      {shown.map((path, i) =>
+        urls ? (
+          <button
+            key={path}
+            type="button"
+            onClick={() => setZoomed(i)}
+            title="View at full size"
+            aria-label={`View photo ${i + 1} of ${shown.length} at full size`}
+            className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={urls[path]}
+              alt=""
+              className="h-14 w-14 rounded-md border border-gray-200 object-cover"
+            />
+          </button>
+        ) : (
+          <span
+            key={path}
+            className="h-14 w-14 shrink-0 rounded-md border border-gray-200 bg-gray-100"
           />
-        </button>
-      ))}
-      {zoomed !== null && <PhotoLightbox photos={photos} index={zoomed} onChange={setZoomed} />}
+        )
+      )}
+      {zoomed !== null && photos[zoomed] && (
+        <PhotoLightbox photos={photos} index={zoomed} onChange={setZoomed} />
+      )}
     </div>
   );
 }

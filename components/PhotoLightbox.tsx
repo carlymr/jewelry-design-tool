@@ -18,6 +18,7 @@ export default function PhotoLightbox({
 }) {
   const count = photos.length;
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   // Focus moves to Close while open and goes back where it was afterwards.
   useEffect(() => {
@@ -30,7 +31,8 @@ export default function PhotoLightbox({
 
   // Keys belong to the lightbox while it's open. The listener captures at the
   // window and stops every keydown there, so the page underneath (the board's
-  // shortcuts, a dialog's own Escape) doesn't also act on it.
+  // shortcuts, a dialog's own Escape) doesn't also act on it. Tab cycles
+  // through the lightbox's own buttons so focus can't land behind it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       e.stopPropagation();
@@ -39,6 +41,13 @@ export default function PhotoLightbox({
       } else if (count > 1 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
         e.preventDefault();
         onChange((index + (e.key === "ArrowRight" ? 1 : count - 1)) % count);
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        const buttons = Array.from(dialogRef.current?.querySelectorAll("button") ?? []);
+        if (buttons.length === 0) return;
+        const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const step = e.shiftKey ? buttons.length - 1 : 1;
+        buttons[at < 0 ? 0 : (at + step) % buttons.length].focus();
       }
     };
     window.addEventListener("keydown", onKey, true);
@@ -48,9 +57,11 @@ export default function PhotoLightbox({
   const src = photos[index];
   if (!src) return null;
 
-  const button = "min-h-11 rounded-md bg-white px-4 text-sm text-gray-900";
+  const button =
+    "min-h-11 rounded-md bg-white px-4 text-sm text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400";
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={`Photo ${index + 1} of ${count}`}
@@ -59,8 +70,11 @@ export default function PhotoLightbox({
     >
       {/* Signed Storage or object URLs, so a plain img. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt="" className="max-h-[80vh] max-w-full rounded-md object-contain" />
-      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+      <img src={src} alt="" className="max-h-[75dvh] max-w-full rounded-md object-contain" />
+      <div
+        className="flex flex-wrap items-center justify-center gap-2"
+        onClick={(e) => e.stopPropagation()}
+      >
         {count > 1 && (
           <>
             <button

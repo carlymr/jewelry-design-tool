@@ -116,13 +116,13 @@ export default function PieceImport({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Escape closes the dialog only; the page keeps a review in progress.
-      // An open photo takes its own keys (PhotoLightbox).
-      if (zoomed !== null) return;
+      // An open photo takes its own keys: PhotoLightbox stops them before
+      // they reach this listener.
       if (variant === "dialog" && e.key === "Escape" && !busy && !viewingId) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, viewingId, onClose, zoomed]);
+  }, [busy, viewingId, onClose]);
 
   // Object URLs are made in the effect, not during render, so strict mode's
   // mount-unmount-mount doesn't revoke URLs that are still on screen.

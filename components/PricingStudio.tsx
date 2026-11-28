@@ -1152,7 +1152,7 @@ export default function PricingStudio({ materials, designId }: Props) {
                             onClick={() => setZoomedPhoto(path)}
                             title="View at full size"
                             aria-label={`View photo ${i + 1} at full size`}
-                            className="block w-full h-full"
+                            className="block w-full h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-500"
                           >
                             {/* Signed Storage URLs; next/image would need the
                                 Supabase host configured for no real gain here. */}
@@ -1169,7 +1169,7 @@ export default function PricingStudio({ materials, designId }: Props) {
                           </span>
                         )}
                         {i === 0 ? (
-                          <span className="absolute bottom-0 inset-x-0 text-[10px] text-center bg-purple-600/80 text-white">
+                          <span className="pointer-events-none absolute bottom-0 inset-x-0 text-[10px] text-center bg-purple-600/80 text-white">
                             Primary
                           </span>
                         ) : (
