@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
+import EtsyListingPicker from "@/components/EtsyListingPicker";
 import { listDesigns } from "@/lib/designs";
 import { designPhotoUrls } from "@/lib/design-photos";
 import {
@@ -31,6 +33,10 @@ export default function DesignList() {
   const [queueThumbs, setQueueThumbs] = useState<Record<string, string>>({});
   const [showArchived, setShowArchived] = useState(false);
   const [error, setError] = useState("");
+  // Starting a design from an existing Etsy listing (GRA-53); the review
+  // itself runs on /import.
+  const router = useRouter();
+  const [pickingEtsy, setPickingEtsy] = useState(false);
 
   const load = useCallback(() => {
     setError("");
@@ -119,13 +125,30 @@ export default function DesignList() {
     <main className="max-w-6xl mx-auto p-4 sm:p-6">
       <div className="mb-6 flex items-center justify-between gap-3">
         <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Designs</h1>
-        <Link
-          href="/design/new"
-          className="flex min-h-11 items-center gap-2 rounded-md bg-purple-700 px-4 text-sm font-medium text-white"
-        >
-          <Plus className="w-4 h-4" /> New design
-        </Link>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setPickingEtsy(true)}
+            className="flex min-h-11 items-center rounded-md border border-gray-300 bg-white px-4 text-sm text-gray-900 hover:bg-gray-50"
+          >
+            From Etsy…
+          </button>
+          <Link
+            href="/design/new"
+            className="flex min-h-11 items-center gap-2 rounded-md bg-purple-700 px-4 text-sm font-medium text-white"
+          >
+            <Plus className="w-4 h-4" /> New design
+          </Link>
+        </div>
       </div>
+
+      {pickingEtsy && (
+        <EtsyListingPicker
+          title="Create a design from an Etsy listing"
+          onClose={() => setPickingEtsy(false)}
+          onPick={(listing) => router.push(`/import?etsy=${listing.listing_id}`)}
+        />
+      )}
 
       {error && (
         <div role="alert" className="mb-4 flex items-center justify-between gap-3 text-sm text-red-700">
