@@ -10,7 +10,6 @@ import { signOut } from "@/lib/auth";
 const LINKS = [
   { href: "/", label: "Designs", short: "Designs" },
   { href: "/inventory", label: "Inventory", short: "Inventory" },
-  { href: "/queue", label: "Import queue", short: "Queue" },
   { href: "/add", label: "Add photos", short: "Add" },
   { href: "/pricing", label: "Pricing & Listing", short: "Pricing" },
 ];
