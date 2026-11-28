@@ -19,6 +19,9 @@ interface Props {
   manyLabel?: string;
   /** Listings to leave out: ones that already have a design or are queued. */
   hiddenIds?: Set<number>;
+  /** Listings to mark rather than hide (GRA-64): listing id to a short note
+   * such as "Linked to Blue necklace". They stay selectable. */
+  notes?: Map<number, string>;
   onClose: () => void;
 }
 
@@ -28,6 +31,7 @@ export default function EtsyListingPicker({
   onPickMany,
   manyLabel = "Add",
   hiddenIds,
+  notes,
   onClose,
 }: Props) {
   const [picked, setPicked] = useState<Set<number>>(new Set());
@@ -127,6 +131,11 @@ export default function EtsyListingPicker({
                     className="w-full text-left px-4 py-3 text-sm text-gray-800 hover:bg-purple-50"
                   >
                     {l.title}
+                    {notes?.has(l.listing_id) && (
+                      <span className="mt-1 block text-xs font-medium text-amber-800">
+                        {notes.get(l.listing_id)}
+                      </span>
+                    )}
                   </button>
                 )}
               </li>

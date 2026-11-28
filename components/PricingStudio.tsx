@@ -26,6 +26,7 @@ import EtsyListingPicker from "@/components/EtsyListingPicker";
 import EtsyUpdate from "@/components/EtsyUpdate";
 import {
   CURRENT_ERA_WHEN_MADE,
+  etsyListingId,
   fetchEtsyShop,
   type EtsyListingSummary,
   type EtsyShopInfo,
@@ -506,6 +507,46 @@ export default function PricingStudio({ materials, designId }: Props) {
     }
   };
 
+  // Which other design each Etsy listing is linked to (GRA-64), so the link
+  // picker can mark listings that are already taken instead of hiding them.
+  const linkedDesignNames = useMemo(() => {
+    const names = new Map<number, string>();
+    for (const d of designs) {
+      const id = etsyListingId(d.etsy_listing_url);
+      if (id !== null && d.id !== selectedId && !names.has(id)) names.set(id, d.name);
+    }
+    return names;
+  }, [designs, selectedId]);
+  const listingNotes = useMemo(() => {
+    const notes = new Map<number, string>();
+    linkedDesignNames.forEach((name, id) => notes.set(id, `Already linked to ${name}`));
+    const own = etsyListingId(design?.etsy_listing_url);
+    if (own !== null) notes.set(own, "Linked to this design");
+    return notes;
+  }, [linkedDesignNames, design?.etsy_listing_url]);
+
+  /** Links one of the shop's listings to this design. Only the link (and the
+   * status it implies) is written: nothing goes to Etsy, and the design's
+   * name, photos, listing text and board are left as they are. */
+  const linkListing = (picked: EtsyListingSummary) => {
+    const other = linkedDesignNames.get(picked.listing_id);
+    if (
+      other !== undefined &&
+      !confirm(`This listing is already linked to "${other}". Link it to this design as well?`)
+    ) {
+      return;
+    }
+    setPickingListing(false);
+    setEtsyUrlInput(picked.url);
+    saveEtsyUrl(picked.url);
+  };
+
+  const unlinkListing = () => {
+    if (!confirm("Remove the link to this Etsy listing? Nothing changes on Etsy.")) return;
+    setEtsyUrlInput("");
+    saveEtsyUrl("");
+  };
+
   // --- materials usage derived from the actual design ---
   const beadUsage = useMemo(() => {
     if (!design) return [];
@@ -889,28 +930,40 @@ export default function PricingStudio({ materials, designId }: Props) {
             </select>
           </label>
         )}
-        {/* From Finished on, so pasting the link can itself mark the piece Listed. */}
-        {design && (status !== "design" || design.etsy_listing_url) && (
-          <div className="flex items-center gap-1 min-w-0 w-full sm:w-auto sm:flex-1 sm:max-w-md">
-            <input
-              type="url"
-              value={etsyUrlInput}
-              onChange={(e) => setEtsyUrlInput(e.target.value)}
-              onBlur={() => saveEtsyUrl()}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") e.currentTarget.blur();
-              }}
-              placeholder="Etsy listing URL"
-              aria-label="Etsy listing URL"
-              className="flex-1 min-w-0 px-2 py-1.5 border border-gray-300 rounded-md text-sm bg-white"
-            />
+        {/* The URL field shows from Finished on, so pasting the link can itself
+            mark the piece Listed; the picker is offered at any status. */}
+        {design && (status !== "design" || design.etsy_listing_url || etsyShop?.connected) && (
+          <div className="flex items-center gap-1 min-w-0 w-full sm:w-auto sm:flex-1 sm:max-w-lg">
+            {(status !== "design" || design.etsy_listing_url) && (
+              <input
+                type="url"
+                value={etsyUrlInput}
+                onChange={(e) => setEtsyUrlInput(e.target.value)}
+                onBlur={() => saveEtsyUrl()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+                placeholder="Etsy listing URL"
+                aria-label="Etsy listing URL"
+                className="flex-1 min-w-0 px-2 py-1.5 border border-gray-300 rounded-md text-sm bg-white"
+              />
+            )}
             {etsyShop?.connected && (
               <button
                 type="button"
                 onClick={() => setPickingListing(true)}
                 className="px-2 py-1.5 text-sm text-purple-700 hover:text-purple-900 whitespace-nowrap"
               >
-                Find on Etsy…
+                {design.etsy_listing_url ? "Change…" : "Link to Etsy listing…"}
+              </button>
+            )}
+            {design.etsy_listing_url && (
+              <button
+                type="button"
+                onClick={unlinkListing}
+                className="px-2 py-1.5 text-sm text-gray-600 hover:text-gray-900 whitespace-nowrap"
+              >
+                Unlink
               </button>
             )}
             {design.etsy_listing_url && (
@@ -932,13 +985,10 @@ export default function PricingStudio({ materials, designId }: Props) {
         )}
         {pickingListing && (
           <EtsyListingPicker
-            title="Link an Etsy listing"
+            title="Link to Etsy listing"
+            notes={listingNotes}
             onClose={() => setPickingListing(false)}
-            onPick={(listing: EtsyListingSummary) => {
-              setPickingListing(false);
-              setEtsyUrlInput(listing.url);
-              saveEtsyUrl(listing.url);
-            }}
+            onPick={linkListing}
           />
         )}
         {/* Autosave status; doubles as Save now / Retry. */}
