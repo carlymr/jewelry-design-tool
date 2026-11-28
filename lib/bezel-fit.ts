@@ -128,6 +128,10 @@ export const resolveMount = (bead: DesignBead, materialById: Map<string, Materia
 export function advanceMm(bead: DesignBead, materialById: Map<string, Material>): number {
   if (resolveSetting(bead, materialById)) return CABOCHON_ADVANCE_MM;
   const bail = resolveBail(bead, materialById);
-  if (bail?.visual) return bail.visual.length_mm;
+  // A bail recorded with no real length would take no room and stack the
+  // pendant on its neighbour, so it falls back to the generic loop's width.
+  if (bail?.visual) {
+    return bail.visual.length_mm >= 1 ? bail.visual.length_mm : CABOCHON_ADVANCE_MM;
+  }
   return beadLengthMm(materialById.get(bead.material_id));
 }
