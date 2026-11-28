@@ -8,7 +8,7 @@ import { fetchEtsyListing, fetchEtsyListingImage } from "@/lib/etsy";
 import { listImportQueue, loadImportQueuePhotos, type ImportQueueItem } from "@/lib/import-queue";
 import { IMPORTED_DESIGN_KEY } from "@/lib/piece-import";
 import { useMaterials } from "@/lib/useMaterials";
-import type { Design } from "@/lib/types";
+import { MAX_DESIGN_PHOTOS, type Design, type DesignListing } from "@/lib/types";
 
 // The photo import as its own page (GRA-54), so the design board isn't on
 // screen behind it. `?queue=<id>` opens a queued set, and `?etsy=<listing id>`
@@ -19,7 +19,21 @@ interface Seed {
   photos: File[];
   description: string | null;
   etsyUrl?: string;
+  /** The design's starting name and saved listing, from an Etsy listing. */
+  name?: string;
+  etsyListing?: DesignListing;
   queueItem?: ImportQueueItem;
+}
+
+/** The identify hint for an Etsy listing: its title, then the sentences of its
+ * description that state a size, since listing photos rarely show a ruler.
+ * Identify takes 300 characters. */
+function identifyHint(title: string, description: string): string {
+  const sized = description
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => /\d\s*(?:"|”|''|in\b|inch|cm\b|mm\b)/i.test(s));
+  return [title, ...sized].join(" ").slice(0, 300);
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "unknown error");
@@ -43,13 +57,28 @@ export default function ImportPage() {
       }
       if (etsyId) {
         const detail = await fetchEtsyListing(Number(etsyId));
-        // Identify takes 1–4 photos, so the first four of the listing are used.
+        // Every photo the design can hold is kept; identify is sent the first
+        // few (PieceImport slices them).
         const photos = await Promise.all(
           detail.image_ids
-            .slice(0, 4)
+            .slice(0, MAX_DESIGN_PHOTOS)
             .map((imageId, i) => fetchEtsyListingImage(detail.listing_id, imageId, i))
         );
-        return { photos, description: detail.title.slice(0, 300), etsyUrl: detail.url };
+        return {
+          photos,
+          description: identifyHint(detail.title, detail.description),
+          etsyUrl: detail.url,
+          name: detail.title.slice(0, 120),
+          // The listing as it stands on Etsy becomes the design's listing, so
+          // pricing starts from the current text and price (GRA-58).
+          etsyListing: {
+            title: detail.title,
+            description: detail.description,
+            tags: detail.tags,
+            materials: detail.materials,
+            price: detail.price,
+          },
+        };
       }
       return null;
     };
@@ -95,6 +124,8 @@ export default function ImportPage() {
         initialPhotos={seed?.photos}
         initialDescription={seed?.description ?? undefined}
         etsyListingUrl={seed?.etsyUrl}
+        initialName={seed?.name}
+        etsyListing={seed?.etsyListing}
         queueItem={seed?.queueItem}
       />
     </main>

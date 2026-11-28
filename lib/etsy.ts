@@ -133,6 +133,9 @@ export interface EtsyListingDetail {
   title: string;
   description: string;
   url: string;
+  tags: string[];
+  materials: string[];
+  price: number;
   image_ids: number[];
 }
 

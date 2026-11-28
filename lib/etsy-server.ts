@@ -258,6 +258,10 @@ export interface EtsyListing {
   title: string;
   description: string;
   url: string;
+  tags: string[];
+  materials: string[];
+  /** In the shop's currency, as a decimal amount. */
+  price: number;
   images: EtsyListingImage[];
 }
 
@@ -269,10 +273,16 @@ export async function ownedListing(
 ): Promise<EtsyListing> {
   const auth = { accessToken: access.accessToken };
   const [listing, images] = await Promise.all([
-    etsyFetch<{ listing_id: number; shop_id: number; title: string; description: string; url: string }>(
-      `/application/listings/${listingId}`,
-      auth
-    ),
+    etsyFetch<{
+      listing_id: number;
+      shop_id: number;
+      title: string;
+      description: string;
+      url: string;
+      tags?: string[];
+      materials?: string[];
+      price?: { amount: number; divisor: number };
+    }>(`/application/listings/${listingId}`, auth),
     etsyFetch<{ results: EtsyListingImage[] }>(`/application/listings/${listingId}/images`, auth),
   ]);
   if (listing.shop_id !== access.shopId) throw new EtsyError(404, "That listing isn't in your shop.");
@@ -281,6 +291,10 @@ export async function ownedListing(
     title: listing.title,
     description: listing.description,
     url: listing.url,
+    tags: listing.tags ?? [],
+    materials: listing.materials ?? [],
+    // Etsy sends money as an integer amount over a divisor (1999 / 100).
+    price: listing.price?.divisor ? listing.price.amount / listing.price.divisor : 0,
     images: [...images.results].sort((a, b) => a.rank - b.rank),
   };
 }

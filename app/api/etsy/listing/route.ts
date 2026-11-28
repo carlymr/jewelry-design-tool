@@ -20,6 +20,9 @@ export async function GET(request: NextRequest) {
       title: listing.title,
       description: listing.description,
       url: listing.url,
+      tags: listing.tags,
+      materials: listing.materials,
+      price: listing.price,
       image_ids: listing.images.map((i) => i.listing_image_id),
     };
     return NextResponse.json(body);

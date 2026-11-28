@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import MaterialDetailModal from "@/components/MaterialDetail";
 import StrandPreview, { type PreviewElement } from "@/components/StrandPreview";
-import type { Design, Material } from "@/lib/types";
+import type { Design, DesignListing, Material } from "@/lib/types";
 import { BEAD_SHAPES, COMPONENT_SHAPES, plainVisual, type BeadVisual } from "@/lib/bead-visual";
 import { GENERIC_CATALOG, isGeneric } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
@@ -43,6 +43,10 @@ interface Props {
   initialPhotos?: File[];
   initialDescription?: string;
   etsyListingUrl?: string;
+  /** The design's starting name, and the listing as it stands on Etsy, saved
+   * as the design's listing so pricing starts from the current text (GRA-58). */
+  initialName?: string;
+  etsyListing?: DesignListing;
   /** The import queue item these photos came from (GRA-54), removed once the
    * design is saved. */
   queueItem?: ImportQueueItem;
@@ -64,12 +68,16 @@ export default function PieceImport({
   initialPhotos,
   initialDescription,
   etsyListingUrl,
+  initialName,
+  etsyListing,
   queueItem,
   variant = "dialog",
 }: Props) {
+  // A plan starts with the name it was handed (an Etsy listing's title).
+  const named = (p: ReviewPlan): ReviewPlan => (initialName ? { ...p, name: initialName } : p);
   // A set identified ahead of time (GRA-54) opens straight at the review.
   const seededPlan = queueItem?.identification
-    ? planFromResult(queueItem.identification, initialDescription ?? null)
+    ? named(planFromResult(queueItem.identification, initialDescription ?? null))
     : null;
   const [step, setStep] = useState<"capture" | "review">(seededPlan ? "review" : "capture");
   const [description, setDescription] = useState(initialDescription ?? "");
@@ -157,7 +165,7 @@ export default function PieceImport({
         lotsForIdentify(materials),
         genericsForIdentify()
       );
-      const next = planFromResult(result, description.trim() || null);
+      const next = named(planFromResult(result, description.trim() || null));
       resolved.current.clear();
       setPlan(next);
       setLengthText(String(next.lengthIn));
@@ -307,6 +315,7 @@ export default function PieceImport({
           design = await updateDesign(design.id, {
             etsy_listing_url: etsyListingUrl,
             status: "listed",
+            ...(etsyListing ? { listing: etsyListing } : {}),
           });
         } catch (e) {
           linkError = e instanceof Error ? e.message : "the link could not be saved";
