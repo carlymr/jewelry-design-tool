@@ -879,6 +879,7 @@ function MatchedRow({
           <button
             type="button"
             onClick={() => setPicking((p) => !p)}
+            aria-expanded={picking}
             className="text-xs text-gray-700 underline"
           >
             {picking ? "Close" : "Change"}
@@ -984,7 +985,7 @@ function NewRow({
                 aria-expanded={pickingLot}
                 className="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs text-gray-800 hover:bg-gray-50"
               >
-                {pickingLot ? "Close" : lotRow ? "Change lot…" : "Take from a lot…"}
+                {pickingLot ? "Close lot list" : lotRow ? "Change lot…" : "Take from a lot…"}
               </button>
               {lotRow && (
                 <button
@@ -992,7 +993,7 @@ function NewRow({
                   onClick={() => onChange({ lotId: null })}
                   className="text-xs text-gray-700 underline"
                 >
-                  Not from a lot
+                  Remove lot
                 </button>
               )}
             </>
@@ -1012,6 +1013,7 @@ function NewRow({
               setPicking((p) => !p);
               setPickingLot(false);
             }}
+            aria-expanded={picking}
             className="text-xs text-gray-700 underline"
           >
             {picking ? "Close" : "Use an existing material instead"}
@@ -1035,7 +1037,8 @@ function NewRow({
         <MaterialPicker
           materials={lots}
           filters={false}
-          searchPlaceholder="Search your lots by name, type or seller…"
+          searchPlaceholder="Search your lots by name, type or supplier…"
+          searchLabel="Search your lots"
           emptyText="No lots in your inventory."
           onChoose={(id) => {
             onChange({ lotId: id });
@@ -1062,6 +1065,7 @@ function ExistingPicker({
       materials={inventory}
       onChoose={onChoose}
       searchPlaceholder="Search your inventory…"
+      searchLabel="Search your inventory"
       emptyText="Nothing else in your inventory to choose."
     />
   );

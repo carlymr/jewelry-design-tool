@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import BeadFilters from "@/components/BeadFilters";
 import BeadSwatch from "@/components/BeadSwatch";
 import SearchField from "@/components/SearchField";
@@ -24,6 +24,8 @@ interface Props {
   /** Lots have no drawn look, so the colour and size filters are left out. */
   filters?: boolean;
   searchPlaceholder?: string;
+  /** What is being searched, for screen readers. */
+  searchLabel?: string;
   emptyText?: string;
 }
 
@@ -32,6 +34,7 @@ export default function MaterialPicker({
   onChoose,
   filters = true,
   searchPlaceholder,
+  searchLabel,
   emptyText = "Nothing to choose from.",
 }: Props) {
   const [search, setSearch] = useState("");
@@ -40,8 +43,11 @@ export default function MaterialPicker({
   const [size, setSize] = useState("");
 
   const categories = useMemo(() => presentCategories(materials), [materials]);
+  // The list follows typing a beat behind, so the rows (and their face photos)
+  // aren't recomputed and re-fetched on every keystroke.
+  const deferredSearch = useDeferredValue(search);
   const matches = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = deferredSearch.trim().toLowerCase();
     return materials
       .filter(
         (m) =>
@@ -54,7 +60,7 @@ export default function MaterialPicker({
       .filter((m) => !family || colorFamilyOf(m.visual) === family)
       .filter((m) => !size || sizeBucketOf(m.visual) === size)
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [materials, search, category, family, size]);
+  }, [materials, deferredSearch, category, family, size]);
   const shown = matches.slice(0, SHOWN);
   const faceUrls = useFaceUrls(shown.map((m) => m.face_path));
 
@@ -70,6 +76,8 @@ export default function MaterialPicker({
           onChange={setSearch}
           placeholder={searchPlaceholder}
           className="min-w-48 flex-1"
+          ariaLabel={searchLabel}
+          autoFocus
         />
         {filters ? (
           <BeadFilters
@@ -123,7 +131,7 @@ export default function MaterialPicker({
                   )}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm text-gray-900">{m.name}</span>
+                  <span className="block break-words text-sm text-gray-900">{m.name}</span>
                   <span className="block text-xs text-gray-500">
                     {[
                       m.category,
