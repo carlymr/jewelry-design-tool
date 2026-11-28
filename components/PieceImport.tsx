@@ -10,6 +10,7 @@ import { isLot } from "@/lib/lots";
 import { namingIssue } from "@/lib/naming";
 import { genericsForIdentify, inventoryForIdentify, lotsForIdentify } from "@/lib/identify";
 import { updateDesign } from "@/lib/designs";
+import { removeImportQueueItem, type ImportQueueItem } from "@/lib/import-queue";
 import {
   createImportedDesign,
   identifyPhotos,
@@ -37,6 +38,11 @@ interface Props {
   initialPhotos?: File[];
   initialDescription?: string;
   etsyListingUrl?: string;
+  /** The import queue item these photos came from (GRA-54), removed once the
+   * design is saved. */
+  queueItem?: ImportQueueItem;
+  /** A dialog over the design board, or the full page of /import (GRA-54). */
+  variant?: "dialog" | "page";
 }
 
 const PHOTO_TIPS =
@@ -53,14 +59,20 @@ export default function PieceImport({
   initialPhotos,
   initialDescription,
   etsyListingUrl,
+  queueItem,
+  variant = "dialog",
 }: Props) {
-  const [step, setStep] = useState<"capture" | "review">("capture");
+  // A set identified ahead of time (GRA-54) opens straight at the review.
+  const seededPlan = queueItem?.identification
+    ? planFromResult(queueItem.identification, initialDescription ?? null)
+    : null;
+  const [step, setStep] = useState<"capture" | "review">(seededPlan ? "review" : "capture");
   const [description, setDescription] = useState(initialDescription ?? "");
   const [files, setFiles] = useState<File[]>(initialPhotos ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [plan, setPlan] = useState<ReviewPlan | null>(null);
-  const [lengthText, setLengthText] = useState("");
+  const [plan, setPlan] = useState<ReviewPlan | null>(seededPlan);
+  const [lengthText, setLengthText] = useState(seededPlan ? String(seededPlan.lengthIn) : "");
   // The material whose detail view is open, by id so it re-reads after a save.
   const [viewingId, setViewingId] = useState<string | null>(null);
   // The photos become the design's listing photos unless the owner unticks this.
@@ -84,7 +96,8 @@ export default function PieceImport({
   }, [step]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy && !viewingId) onClose();
+      // Escape closes the dialog only; the page keeps a review in progress.
+      if (variant === "dialog" && e.key === "Escape" && !busy && !viewingId) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -294,10 +307,26 @@ export default function PieceImport({
         }
       }
       const { photoError, skipped } = created;
+      // A queued set is used up once its design is saved. If the design's
+      // photos failed, the queue item stays so the photos aren't lost; the
+      // design already exists, so a second review would make a duplicate.
+      let queueNote: string | null = null;
+      if (queueItem && !photoError) {
+        try {
+          await removeImportQueueItem(queueItem);
+        } catch {
+          queueNote =
+            "The design is saved, but its queue item couldn't be removed. Discard it from From queue… so it isn't reviewed twice";
+        }
+      } else if (queueItem) {
+        queueNote =
+          "The design's photos failed to save, so the queued item is still under From queue…. Discard it there once you've checked the design";
+      }
       const notes = [
         skipped > 0 ? `${skipped} strand element${skipped === 1 ? "" : "s"} left out` : null,
         photoError ? `Design saved, but its photos failed: ${photoError}` : null,
         linkError ? `Design saved, but its Etsy link failed: ${linkError}` : null,
+        queueNote,
       ].filter(Boolean);
       onImported(design, notes.length ? notes.join(". ") : null);
     } catch (e) {
@@ -312,17 +341,26 @@ export default function PieceImport({
     }
   };
 
+  const dialog = variant === "dialog";
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
-      role="dialog"
-      aria-modal="true"
+      className={
+        dialog
+          ? "fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+          : "mx-auto w-full max-w-4xl px-4 py-6"
+      }
+      role={dialog ? "dialog" : undefined}
+      aria-modal={dialog ? "true" : undefined}
       aria-labelledby="piece-import-title"
     >
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="w-full max-w-4xl max-h-[90vh] overflow-auto rounded-lg bg-white shadow-xl focus:outline-none"
+        className={
+          dialog
+            ? "w-full max-w-4xl max-h-[90vh] overflow-auto rounded-lg bg-white shadow-xl focus:outline-none"
+            : "w-full rounded-lg border border-gray-200 bg-white focus:outline-none"
+        }
       >
         <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3">
           <h2 id="piece-import-title" className="text-lg font-semibold text-gray-900">
