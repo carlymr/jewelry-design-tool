@@ -166,15 +166,18 @@ export async function resolveMaterials(
     if (!m.visual) throw new Error(`Pick a material for "${m.name}" before creating the design.`);
 
     const category = CATEGORY_FOR_KIND[m.kind];
+    // The piece exists, so there are at least as many of this material as it
+    // uses. Starting stock there keeps the new design from warning that it
+    // needs more than the inventory holds. Cost is still the owner's to enter.
+    const quantity = used.get(m.ref) ?? 0;
     if (m.lotId) {
       const lot = lots.find((l) => l.id === m.lotId);
       if (!lot) throw new Error(`The lot for "${m.name}" is no longer in inventory.`);
-      // Stock and cost are the owner's to enter later (see the lot panel), so
-      // the row starts at zero, the same as a new material without a lot.
+      // The lot's cost slice is the owner's to enter later (see the lot panel).
       const row = await specifyFromLot(lot, {
         name: m.name,
         category,
-        quantity: 0,
+        quantity,
         unit_type: "piece",
         lot_cost: 0,
         visual: m.visual,
@@ -188,6 +191,7 @@ export async function resolveMaterials(
         ...NEW_MATERIAL_DEFAULTS,
         name: m.name,
         category,
+        quantity,
         visual: m.visual,
       },
     ]);
