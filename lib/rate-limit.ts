@@ -19,11 +19,13 @@ export type AiRoute =
   | "identify-piece";
 
 /** Calls per rolling hour across every AI route. */
-export const HOURLY_LIMIT = 60;
-/** Tighter per-route caps; anything not listed falls under HOURLY_LIMIT only. */
+export const HOURLY_LIMIT = 120;
+/** Tighter per-route caps; anything not listed falls under HOURLY_LIMIT only.
+ * identify-piece is high so a batch of queued sets can be identified in one
+ * sitting (the owner's own use; the spend guard is the overall cap). */
 export const ROUTE_HOURLY_LIMITS: Partial<Record<AiRoute, number>> = {
   "process-receipt": 20,
-  "identify-piece": 20,
+  "identify-piece": 100,
 };
 
 const ROUTE_LABELS: Partial<Record<AiRoute, string>> = {
