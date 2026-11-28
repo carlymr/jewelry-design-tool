@@ -29,6 +29,7 @@ import EtsyListingPicker from "@/components/EtsyListingPicker";
 import ImportQueueModal from "@/components/ImportQueueModal";
 import type { ImportQueueItem } from "@/lib/import-queue";
 import type { EtsyListingSummary } from "@/lib/etsy";
+import { saveDesignThumbnail } from "@/lib/design-thumbnail";
 import { IMPORTED_DESIGN_KEY } from "@/lib/piece-import";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/components/AuthGate";
@@ -1101,11 +1102,12 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
     setError("");
     try {
       const fields = { name, target_length_mm: targetMm, beads };
+      let saved: Design;
       if (currentId) {
-        const saved = await updateDesign(currentId, fields);
+        saved = await updateDesign(currentId, fields);
         setDesigns(designs.map((d) => (d.id === saved.id ? saved : d)));
       } else {
-        const saved = await createDesign(fields);
+        saved = await createDesign(fields);
         // The working set built while unsaved belongs to this design now:
         // move it to the design's slot before the key switch restores from it.
         try {
@@ -1118,6 +1120,19 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
         setCurrentId(saved.id);
       }
       setDirty(false);
+      // The list's picture (GRA-56). Written after the save, so a failed
+      // picture never loses the design; the owner is told, and the design stays.
+      try {
+        const visuals = beads.map((b) => materialById.get(b.material_id)?.visual ?? null);
+        const path = await saveDesignThumbnail(saved.id, saved.thumbnail_path, visuals);
+        if (path) {
+          setDesigns((prev) =>
+            prev.map((d) => (d.id === saved.id ? { ...d, thumbnail_path: path } : d))
+          );
+        }
+      } catch {
+        setImportNotice("Saved, but the design's thumbnail couldn't be updated.");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save design");
     } finally {
