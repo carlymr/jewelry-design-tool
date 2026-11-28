@@ -11,6 +11,7 @@ Examples: "Kyanite Beads 3mm Round Faceted", "Galaxy Tiger Eye Beads 8mm Round",
 - Shape: Round, Rondelle, Cube, Tube, Chip, Nugget, Arrow, Teardrop, Oval, Hexagon, Bicone, Flower… Omit only where the type implies it (Seed Beads, Chain, Cord).
 - Cut, last: Faceted, Star Cut, Matte, AB — omitted when smooth. "Faceted" always comes after the shape ("Round Faceted", never "Faceted Round").
 - Seed beads: "Toho Seed Beads 11/0" + the color name as the maker prints it ("Pale Honey Luster"); no color codes — those belong in the provenance fields.
+- Item code: a one-of-a-kind stone the buyer picked by a code printed on the receipt keeps that code as the last word ("Tibetan Turquoise Cabochon S-16"). Nothing else gets a code, and a name is never given one that no receipt printed.
 - Never include pack counts or quantities in the name (no "1200Pcs", "50-Pack") — quantity is a separate field.
 - Strip marketing language ("Premium", "Genuine", "Grade AAA", "for Jewelry Making DIY", brand slogans). Keep only what identifies the material.
 

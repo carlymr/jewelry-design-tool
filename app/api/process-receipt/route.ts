@@ -67,7 +67,7 @@ const ExtractedItemSchema = z.object({
   lot: z
     .boolean()
     .describe(
-      "true when the line is an unitemized lot or assortment whose contents cannot be identified from the receipt (sold by weight, 'random mix', a parcel of uncounted stones) — see LOTS; false for every ordinary line, including assortments split into named variants"
+      "true only when the line is a parcel of several or uncounted pieces whose contents cannot be identified from the receipt (sold by weight, 'random mix', a parcel of uncounted stones) — see LOTS; false for every ordinary line, including assortments split into named variants and a single stone the buyer picked from a listing (an item code such as S-16 does not make a line a lot)"
     ),
   source: z
     .object({
@@ -159,8 +159,9 @@ SPLITTING ASSORTMENTS — this is important:
 - Allocate the line item's price across variants in proportion to their unit counts, and compute unit_cost per variant.
 
 LOTS AND UNITEMIZED ASSORTMENTS — the opposite of splitting:
-- Split a line only when the receipt actually names its variants (listed colors, sizes, stones, or a photo that shows separable piles). When it does not — "random mix", "assorted shapes and sizes", a bag sold by the pound or gram, a parcel of cabochons sold by carat weight or by a bare lot code whose photo shows many uncounted stones — do NOT invent variants or a piece count. Emit ONE item with lot: true instead; the owner will specify what the bag actually held after sorting it.
-- Name a lot by what is known: "[Material] [Type] Assortment" ("Jasper Beads Assortment", "Mixed Gemstone Cabochon Lot"), and KEEP the parcel or lot code when the line has one ("Cabochon Lot MI-782", "Cabochon Lot S-4") — for lots the code is how the parcel is traced back to its listing photo, unlike the pick-your-stone codes below.
+- Split a line only when the receipt actually names its variants (listed colors, sizes, stones, or a photo that shows separable piles). When it does not — "random mix", "assorted shapes and sizes", a bag sold by the pound or gram, a parcel of cabochons sold by carat weight, or one whose title or photo shows many uncounted stones sold together — do NOT invent variants or a piece count. Emit ONE item with lot: true instead; the owner will specify what the bag actually held after sorting it.
+- What makes a line a lot is that it is a parcel of several or uncounted pieces sold together — never that it carries a code. Shops print item codes on single stones and on parcels alike ("ITEM CODE: S-16" is usually ONE picked stone), and marketplace boilerplate such as "Bulk Lot Options" in a title means nothing. A line whose selection identifies one specific stone, or whose Etsy quantity of 1 buys one stone, is NOT a lot — see PICK-YOUR-STONE CABOCHONS. When a coded line gives no sign of holding more than one stone (no weight-only pricing, no "lot"/"parcel"/"mix"/"assorted" wording for what is shipped, no photo of a pile sold together), treat it as a single stone.
+- Name a lot by what is known: "[Material] [Type] Assortment" or "[Material] [Type] Lot" ("Jasper Beads Assortment", "Mixed Gemstone Cabochon Lot"), and keep the parcel code at the end when the line has one ("Mixed Gemstone Cabochon Lot MI-782") — the code is how the parcel is traced back to its listing photo. The word "Lot" or "Assortment" appears only in the name of an item with lot: true.
 - A lot's units describe the parcel as sold: unit_type "carat", "gram", or "pound" with estimated_units = the stated weight when sold by weight; "piece" with the stated count when the listing gives one ("Lot of 15 cabochons"); otherwise unit_type "lot" with estimated_units 1. unit_cost = total_price / estimated_units either way, so quantity × unit_cost is always the lot's price.
 - A lot's visual is null — it is never placed on a strand; its contents are.
 - A "Personalization: drill style A/C/D" on a lot means the stones arrive drilled; say so in notes.
@@ -171,7 +172,9 @@ PICK-YOUR-STONE CABOCHONS — one-of-a-kind stones sold through generic listings
 - Identical titles on multiple lines are DIFFERENT one-of-a-kind stones (their selection codes differ) — extract each separately, never merge.
 - If the variation names a different stone than the title, trust the variation; seller dropdowns are mislabeled more often than buyer selections.
 - A matched "pair" listing is 2 physical stones on one line: quantity 2, estimated_units 2, unit_cost = half the line price.
-- Never put a selection code (IR3896, SF-1126, i-2985…) in the name of a single picked stone — it identifies the listing, not the material. (A lot keeps its parcel code — see LOTS — because the parcel, not one stone, is what's being tracked.)
+- Put the stone's identifying code at the END of its name, exactly as printed, when the selection has one: "Tibetan Turquoise Cabochon S-16", "Iron Tiger Eye Cabochon 30x24mm Oval IR3896", "Sunstone Cabochon 24x11mm SF-2996". A bare pick number is written with a "#": "Number: 11. 25x25x5 mm" → "… Cabochon 25x25mm #11". The code is what tells this stone apart from the others bought from the same shop. No code in the selection (a calibrated size, say) means none in the name.
+- A picked stone is never a lot: lot is false, the name never contains "Lot", "Parcel" or "Assortment", and it gets a visual like any other cabochon — even when its code looks like a parcel code.
+- Each pick is its own quantity-1 item. Never merge two picks into one item with quantity 2, whether they come from different listings or from the same listing with different codes; two lines "ITEM CODE: S-2" and "ITEM CODE: S-16" are two items, "… S-2" and "… S-16".
 - Calibrated-stone listings (exact size chosen from a dropdown, Etsy quantity may exceed 1) use the chosen size in the name and the real Etsy quantity.
 
 PENDANT BLANKS, BEZEL SETTINGS, AND BAILS:
