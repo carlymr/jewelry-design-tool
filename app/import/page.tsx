@@ -29,11 +29,16 @@ interface Seed {
  * description that state a size, since listing photos rarely show a ruler.
  * Identify takes 300 characters. */
 function identifyHint(title: string, description: string): string {
+  // "in" counts as inches only when it isn't a phrase like "1 in stock". No
+  // lookbehind anywhere: older Safari can't parse one.
+  const size =
+    /\d\s*(?:"|”|''|inch|cm\b|mm\b|in\b(?!\s+(?:stock|a|an|the|each|one|every|my|our|this)\b))/i;
   const sized = description
-    .split(/(?<=[.!?])\s+|\n+/)
+    .split(/[.!?]\s+|\n+/)
     .map((s) => s.trim())
-    .filter((s) => /\d\s*(?:"|”|''|in\b|inch|cm\b|mm\b)/i.test(s));
-  return [title, ...sized].join(" ").slice(0, 300);
+    .filter((s) => size.test(s));
+  // The title is capped so the size sentences keep room in the hint.
+  return [title.slice(0, 140), ...sized].join(". ").slice(0, 300);
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "unknown error");
@@ -71,13 +76,19 @@ export default function ImportPage() {
           name: detail.title.slice(0, 120),
           // The listing as it stands on Etsy becomes the design's listing, so
           // pricing starts from the current text and price (GRA-58).
-          etsyListing: {
-            title: detail.title,
-            description: detail.description,
-            tags: detail.tags,
-            materials: detail.materials,
-            price: detail.price,
-          },
+          // A listing with no single price isn't saved: a $0 listing would
+          // show as the price and fail to publish. The name and photos still
+          // carry over.
+          etsyListing:
+            detail.price && detail.price > 0
+              ? {
+                  title: detail.title,
+                  description: detail.description,
+                  tags: detail.tags,
+                  materials: detail.materials,
+                  price: detail.price,
+                }
+              : undefined,
         };
       }
       return null;

@@ -260,8 +260,9 @@ export interface EtsyListing {
   url: string;
   tags: string[];
   materials: string[];
-  /** In the shop's currency, as a decimal amount. */
-  price: number;
+  /** In the shop's currency, as a decimal amount; null when Etsy sends no
+   * single price (a listing priced by variation may not have one). */
+  price: number | null;
   images: EtsyListingImage[];
 }
 
@@ -294,7 +295,7 @@ export async function ownedListing(
     tags: listing.tags ?? [],
     materials: listing.materials ?? [],
     // Etsy sends money as an integer amount over a divisor (1999 / 100).
-    price: listing.price?.divisor ? listing.price.amount / listing.price.divisor : 0,
+    price: listing.price?.divisor ? listing.price.amount / listing.price.divisor : null,
     images: [...images.results].sort((a, b) => a.rank - b.rank),
   };
 }

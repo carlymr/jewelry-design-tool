@@ -135,7 +135,8 @@ export interface EtsyListingDetail {
   url: string;
   tags: string[];
   materials: string[];
-  price: number;
+  /** Null when the listing has no single price. */
+  price: number | null;
   image_ids: number[];
 }
 
