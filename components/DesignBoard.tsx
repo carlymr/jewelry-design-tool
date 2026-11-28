@@ -20,6 +20,7 @@ import {
   FlipHorizontal2,
   CircleHelp,
   Gem,
+  Link2,
 } from "lucide-react";
 import BeadSwatch, { Bead, settingBoxPx } from "@/components/BeadSwatch";
 import BeadFilters from "@/components/BeadFilters";
@@ -56,9 +57,7 @@ import {
 } from "@/lib/bead-visual";
 import { curveGeometry, curvePath } from "@/lib/strand-layout";
 import {
-  beadLengthMm,
   beadWidthMm,
-  CABOCHON_ADVANCE_MM,
   CABOCHON_BAIL_MM,
   FALLBACK_BEAD_MM,
   hasBail,
@@ -68,7 +67,9 @@ import {
   FIT_SLACK_MM,
   faceAxes,
   fits,
+  advanceMm,
   fittingBezels,
+  resolveBail,
   resolveSetting,
   settingCandidates,
 } from "@/lib/bezel-fit";
@@ -142,6 +143,20 @@ function readPins(key: string): string[] {
   } catch {
     return [];
   }
+}
+
+/** Where a stone sits when it hangs from a real bail (GRA-61), at a given
+ * scale. The bail draws in its own length × width box with its loop at the
+ * top and its prongs pinching down to a point (see BeadSwatch's "bail"), so
+ * the loop sits on the string (its centre half a stroke below it) and the
+ * stone starts a little above the prongs' tip, where they grip it. Sizes are
+ * floored the way the bail's own drawing floors them. */
+function bailHang(bail: BeadVisual, scale: number) {
+  const L = Math.max(1, bail.length_mm * scale);
+  const W = Math.max(1, bail.width_mm * scale);
+  // The loop's radius, as the bail's own drawing computes it.
+  const above = Math.max(0.8, Math.min(L * 0.42, W * 0.3));
+  return { L, W, above, stoneTop: Math.max(0, W * 0.8 - above) };
 }
 
 interface Props {
@@ -265,6 +280,9 @@ export default function DesignBoard({
   // Set into… (GRA-29): the fitting-bezel list under the selection toolbar.
   const [settingPickerOpen, setSettingPickerOpen] = useState(false);
   const settingPickerRef = useRef<HTMLDivElement>(null);
+  // Attach bail… (GRA-61): the bail list beside it.
+  const [bailPickerOpen, setBailPickerOpen] = useState(false);
+  const bailPickerRef = useRef<HTMLDivElement>(null);
   // Mirror mode (GRA-42): edits are reflected around the strand's center so
   // it stays a palindrome. Session-only — it rides along in the draft but
   // never reaches the design row.
@@ -286,6 +304,12 @@ export default function DesignBoard({
   // through this one resolver so they can't disagree about it.
   const settingOf = useCallback(
     (b: DesignBead) => resolveSetting(b, materialById),
+    [materialById]
+  );
+  // The bail a cabochon hangs from (GRA-61), resolved the same way: a stale
+  // id, or a stone that has since been set in a bezel, resolves to nothing.
+  const bailOf = useCallback(
+    (b: DesignBead) => resolveBail(b, materialById),
     [materialById]
   );
 
@@ -469,11 +493,12 @@ export default function DesignBoard({
     const add = (id: string) => counts.set(id, (counts.get(id) ?? 0) + 1);
     for (const b of beads) {
       add(b.material_id);
-      const setting = settingOf(b);
-      if (setting) add(setting.id);
+      // A stone's bezel setting or bail is used material too.
+      const mount = settingOf(b) ?? bailOf(b);
+      if (mount) add(mount.id);
     }
     return counts;
-  }, [beads, settingOf]);
+  }, [beads, settingOf, bailOf]);
 
   // Replace mode only means something while its material is still on the
   // strand. Once the last one is removed the id is cleared outright, so the
@@ -524,19 +549,26 @@ export default function DesignBoard({
     const placed = beads.map((b, index) => {
       const material = materialById.get(b.material_id);
       const setting = settingOf(b);
-      // A set stone hangs from its bezel's loop, whatever its drill type.
-      const lengthMm = setting ? CABOCHON_ADVANCE_MM : beadLengthMm(material);
-      const bead = { index, material, setting, xMm: x, lengthMm };
+      const bail = bailOf(b);
+      // A set stone hangs from its bezel's loop, and a stone on a bail from
+      // the bail, whatever its drill type; the pricing tab measures the same.
+      const lengthMm = advanceMm(b, materialById);
+      const bead = { index, material, setting, bail, xMm: x, lengthMm };
       x += lengthMm;
       return bead;
     });
     return { placed, totalMm: x };
-  }, [beads, materialById, settingOf]);
+  }, [beads, materialById, settingOf, bailOf]);
 
   const totalCost = useMemo(
     () =>
       strand.placed.reduce(
-        (sum, p) => sum + (p.material?.unit_cost ?? 0) + (p.setting?.unit_cost ?? 0),
+        // A stone's bezel setting or bail is part of what the piece costs.
+        (sum, p) =>
+          sum +
+          (p.material?.unit_cost ?? 0) +
+          (p.setting?.unit_cost ?? 0) +
+          (p.bail?.unit_cost ?? 0),
         0
       ),
     [strand]
@@ -676,12 +708,22 @@ export default function DesignBoard({
     mutateBeads(
       beads.map((b) => {
         const setting = settingOf(b);
+        const bail = bailOf(b);
         if (b.material_id === fromId) {
           // The setting survives only if the new stone still fits it (a
-          // stale one is dropped here too).
-          return setting?.visual && to && fits(to, setting.visual)
-            ? { material_id: toId, setting_id: setting.id }
-            : { material_id: toId };
+          // stale one is dropped here too). A bail holds any cabochon, so it
+          // stays as long as the replacement is one.
+          const next: DesignBead = { material_id: toId };
+          if (setting?.visual && to && fits(to, setting.visual)) next.setting_id = setting.id;
+          else if (bail && to?.shape === "cabochon") next.bail_id = bail.id;
+          return next;
+        }
+        if (bail?.id === fromId) {
+          // Swapping a bail that's holding a stone: another bail takes over,
+          // anything else leaves the stone without one.
+          return to?.shape === "bail"
+            ? { material_id: b.material_id, bail_id: toId }
+            : { material_id: b.material_id };
         }
         if (setting?.id === fromId) {
           // Swapping a bezel that's in use as a setting: keep the stone set
@@ -751,7 +793,71 @@ export default function DesignBoard({
     mutateBeads(
       beads.map((b, i) => {
         if (i !== range.start) return b;
-        return settingId ? { ...b, setting_id: settingId } : { material_id: b.material_id };
+        // A set stone hangs from its bezel's loop, so setting it lets go of
+        // any bail; taking it out leaves it bare.
+        return settingId
+          ? { material_id: b.material_id, setting_id: settingId }
+          : { material_id: b.material_id };
+      })
+    );
+    boardRef.current?.focus({ preventScroll: true });
+  };
+
+  // Attach bail… (GRA-61) applies to the same single selected cabochon. Every
+  // bail in inventory is offered: whether one suits a stone is the maker's call.
+  const bailChoices = useMemo(
+    () =>
+      materials
+        .filter((m) => m.visual?.shape === "bail" && !isLot(m))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [materials]
+  );
+  const selectedBail = selectedBead ? bailOf(selectedBead) : undefined;
+  const selectedIsSet = !!(selectedBead && settingOf(selectedBead));
+  useEffect(() => setBailPickerOpen(false), [selection]);
+  useEffect(() => {
+    if (!bailPickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!bailPickerRef.current?.contains(e.target as Node)) setBailPickerOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [bailPickerOpen]);
+  // A bail already placed on the strand right beside the selected stone: how
+  // bails were added before they could be attached. Attaching it is offered
+  // as one step, so it isn't left behind and counted twice.
+  const neighbourBailIndex =
+    selectedCab && range && !selectedBail && !selectedIsSet
+      ? [range.start - 1, range.start + 1].find(
+          (j) => beads[j] && materialById.get(beads[j].material_id)?.visual?.shape === "bail"
+        )
+      : undefined;
+  const neighbourBail =
+    neighbourBailIndex === undefined
+      ? undefined
+      : materialById.get(beads[neighbourBailIndex].material_id);
+  const adoptNeighbourBail = () => {
+    if (!range || neighbourBailIndex === undefined || !neighbourBail) return;
+    setBailPickerOpen(false);
+    const stoneAt = range.start;
+    mutateBeads(
+      beads
+        .map((b, i) => (i === stoneAt ? { ...b, bail_id: neighbourBail.id } : b))
+        .filter((_, i) => i !== neighbourBailIndex)
+    );
+    // The stone stays selected; it moves up one if the bail was before it.
+    const at = neighbourBailIndex < stoneAt ? stoneAt - 1 : stoneAt;
+    setSelection({ anchor: at, focus: at });
+    boardRef.current?.focus({ preventScroll: true });
+  };
+  const setBail = (bailId: string | null) => {
+    if (!range || range.start !== range.end) return;
+    setBailPickerOpen(false);
+    mutateBeads(
+      beads.map((b, i) => {
+        if (i !== range.start) return b;
+        const { bail_id: _dropped, ...rest } = b;
+        return bailId ? { ...rest, bail_id: bailId } : rest;
       })
     );
     boardRef.current?.focus({ preventScroll: true });
@@ -798,10 +904,9 @@ export default function DesignBoard({
     const pattern = range
       ? beads.slice(range.start, range.end + 1)
       : beads.slice();
-    const patternMm = pattern.reduce(
-      (sum, b) => sum + beadLengthMm(materialById.get(b.material_id)),
-      0
-    );
+    // The strand's own measure, so a set stone or one on a bail fills by the
+    // space it really takes.
+    const patternMm = pattern.reduce((sum, b) => sum + advanceMm(b, materialById), 0);
     if (pattern.length === 0 || patternMm <= 0) return;
     // Count whole repeats that fit; in mirror mode each one lands on both
     // ends, so it costs twice the length and twice the beads.
@@ -1209,9 +1314,10 @@ export default function DesignBoard({
         const box = settingBoxPx(p.setting.visual, 1, v);
         return vertical ? box.L : box.W;
       }
-      return isPendant(v)
-        ? (hasBail(v) ? CABOCHON_BAIL_MM : 0) + (vertical ? v.length_mm : v.width_mm)
-        : 0;
+      const stoneMm = vertical ? v.length_mm : v.width_mm;
+      // A stone on a real bail hangs below the bail's prongs.
+      if (p.bail?.visual) return bailHang(p.bail.visual, 1).stoneTop + stoneMm;
+      return isPendant(v) ? (hasBail(v) ? CABOCHON_BAIL_MM : 0) + stoneMm : 0;
     })
   );
   const rulerHeight = 34;
@@ -1702,6 +1808,81 @@ export default function DesignBoard({
                 <Replace className="w-4 h-4 mr-1" />
                 Replace all…
               </button>
+            <div className="relative" ref={bailPickerRef}>
+              <button
+                onClick={() => (selectedBail ? setBail(null) : setBailPickerOpen((o) => !o))}
+                disabled={!selectedCab || selectedIsSet}
+                aria-expanded={bailPickerOpen}
+                className="flex items-center px-3 py-1.5 bg-white border border-gray-300 rounded-md hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+                title={
+                  !selectedCab
+                    ? "Select a single cabochon on the strand to hang it from a bail"
+                    : selectedIsSet
+                      ? "This stone is set in a bezel, which has its own loop"
+                      : selectedBail
+                        ? "Take this stone off its bail"
+                        : "Hang this stone from a bail in your inventory"
+                }
+              >
+                <Link2 className="w-4 h-4 mr-1" />
+                {selectedCab && selectedBail ? "Remove bail" : "Attach bail…"}
+              </button>
+              {bailPickerOpen && selectedCab && !selectedBail && (
+                <div
+                  role="group"
+                  aria-label="Bails in inventory"
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      setBailPickerOpen(false);
+                    }
+                  }}
+                  className="absolute left-0 top-full mt-1 z-20 w-72 max-h-72 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg p-1"
+                >
+                  {neighbourBail && (
+                    <button
+                      onClick={adoptNeighbourBail}
+                      className="w-full flex items-center gap-3 px-2 py-1.5 mb-1 rounded-md bg-purple-50 hover:bg-purple-100 text-left"
+                    >
+                      <span className="w-9 flex justify-center shrink-0">
+                        <BeadSwatch visual={neighbourBail.visual} size={28} seed={neighbourBail.id} />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium text-gray-900">
+                          Use the bail next to this stone
+                        </span>
+                        <span className="block text-xs text-gray-600 truncate">
+                          {neighbourBail.name}: moves it onto the stone
+                        </span>
+                      </span>
+                    </button>
+                  )}
+                  {bailChoices.length === 0 ? (
+                    <p className="px-3 py-2 text-sm text-gray-500">
+                      No bails in inventory. Add one in Inventory and it will appear here.
+                    </p>
+                  ) : (
+                    bailChoices.map((m) => (
+                      <button
+                        key={m.id}
+                        onClick={() => setBail(m.id)}
+                        className="w-full flex items-center gap-3 px-2 py-1.5 rounded-md hover:bg-purple-50 text-left"
+                      >
+                        <span className="w-9 flex justify-center shrink-0">
+                          <BeadSwatch visual={m.visual} size={28} seed={m.id} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-sm text-gray-900 truncate">{m.name}</span>
+                          <span className="block text-xs text-gray-500">
+                            {isGeneric(m) ? "generic" : `${m.quantity} in stock`}
+                          </span>
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
             <div className="relative" ref={settingPickerRef}>
               <button
                 onClick={() =>
@@ -1715,7 +1896,9 @@ export default function DesignBoard({
                     ? "Select a single cabochon on the strand to set it"
                     : selectedBead?.setting_id
                       ? "Take this stone out of its bezel setting"
-                      : "Set this stone into a bezel setting from your inventory"
+                      : selectedBail
+                        ? "Set this stone into a bezel setting. This replaces its bail."
+                        : "Set this stone into a bezel setting from your inventory"
                 }
               >
                 <Gem className="w-4 h-4 mr-1" />
@@ -1804,7 +1987,10 @@ export default function DesignBoard({
               const lengthPx = p.lengthMm * pxPerMm;
               const widthPx = widthMm * pxPerMm;
               const setting = p.setting?.visual ?? null;
-              if (visual && (setting || isPendant(visual))) {
+              // A real bail from inventory (GRA-61), drawn in place of the
+              // generic ring. A stone on one always hangs.
+              const realBail = p.bail?.visual ?? null;
+              if (visual && (setting || realBail || isPendant(visual))) {
                 // Pendant local frame: the string at the origin, stone hanging
                 // toward +y. On the worn curve, +y is rotated to gravity
                 // (drape) or radially outward (bracelet). A set stone's box
@@ -1818,14 +2004,21 @@ export default function DesignBoard({
                 const vertical = turn % 180 !== 0;
                 const stoneL = vertical ? box.L : box.W;
                 const stoneW = vertical ? box.W : box.L;
-                const bail = !setting && hasBail(visual);
+                const bail = !setting && !realBail && hasBail(visual);
                 const bailR = bail ? (CABOCHON_BAIL_MM / 2) * pxPerMm : 0;
+                const hang = realBail ? bailHang(realBail, pxPerMm) : null;
                 // Undrilled (or unrecorded) stones have no hardware yet — a
                 // dashed amber bail marks the setting they still need.
                 const bailDash = bail && pendantAttachment(visual) === "placeholder";
-                const stoneTop = bail ? bailR * 1.6 : 0;
+                const stoneTop = hang ? hang.stoneTop : bail ? bailR * 1.6 : 0;
+                // How far the hardware reaches above the string, and how wide
+                // the whole pendant is, for the selection highlight.
+                const above = hang ? hang.above : bailR;
+                const pendantW = Math.max(stoneW, hang?.L ?? 0);
                 const drillNote = setting
                   ? `Set in ${p.setting?.name ?? "bezel setting"}`
+                  : realBail
+                    ? `Hangs from ${p.bail?.name ?? "bail"}`
                   : visual.shape === "bezel"
                     ? "Empty bezel setting — select a cabochon and use Set into… to combine them"
                     : visual.drill
@@ -1846,10 +2039,10 @@ export default function DesignBoard({
                     <title>{`${p.material?.name ?? fallbackName} · ${drillNote}`}</title>
                     {selected && (
                       <rect
-                        x={-stoneW / 2 - 1.5}
-                        y={-bailR - 3}
-                        width={stoneW + 3}
-                        height={stoneTop + bailR + stoneL + 6}
+                        x={-pendantW / 2 - 1.5}
+                        y={-above - 3}
+                        width={pendantW + 3}
+                        height={stoneTop + above + stoneL + 6}
                         rx={4}
                         fill="#a855f7"
                         opacity={0.25}
@@ -1865,6 +2058,11 @@ export default function DesignBoard({
                         strokeWidth={Math.max(1, bailR * 0.35)}
                         strokeDasharray={bailDash ? `${bailR * 0.7} ${bailR * 0.5}` : undefined}
                       />
+                    )}
+                    {hang && realBail && (
+                      <g transform={`translate(${-hang.L / 2}, ${-hang.above})`}>
+                        <Bead visual={realBail} pxPerMm={pxPerMm} seed={p.bail?.id ?? "bail"} />
+                      </g>
                     )}
                     {/* Centered on the drop: the drawing is turned by the
                         stone's stored turn, and its face photo turned back by

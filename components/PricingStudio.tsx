@@ -38,8 +38,7 @@ import {
   designPhotoUrls,
   uploadDesignPhoto,
 } from "@/lib/design-photos";
-import { resolveSetting } from "@/lib/bezel-fit";
-import { beadLengthMm, CABOCHON_ADVANCE_MM } from "@/lib/strand-spacing";
+import { advanceMm, resolveMount } from "@/lib/bezel-fit";
 import { faceUrlOf, useFaceUrls } from "@/lib/material-faces";
 import {
   loadPricingSettings,
@@ -514,10 +513,11 @@ export default function PricingStudio({ materials, designId }: Props) {
     const add = (id: string) => counts.set(id, (counts.get(id) ?? 0) + 1);
     for (const b of design.beads ?? []) {
       add(b.material_id);
-      // A cabochon's bezel setting (GRA-29) is used material like any other;
-      // the shared resolver drops a stale one exactly as the board does.
-      const setting = resolveSetting(b, materialById);
-      if (setting) add(setting.id);
+      // A cabochon's bezel setting (GRA-29) or bail (GRA-61) is used material
+      // like any other; the shared resolver drops a stale one exactly as the
+      // board does.
+      const mount = resolveMount(b, materialById);
+      if (mount) add(mount.id);
     }
     return Array.from(counts, ([materialId, count]) => {
       const material = materialById.get(materialId) ?? null;
@@ -537,14 +537,7 @@ export default function PricingStudio({ materials, designId }: Props) {
     // The same measure as the design board: a pendant (or a stone in a
     // setting) takes up only its bail's width on the string, since the stone
     // hangs below it. Adding the stone's full height made this read long.
-    const mm = (design.beads ?? []).reduce(
-      (sum, b) =>
-        sum +
-        (resolveSetting(b, materialById)
-          ? CABOCHON_ADVANCE_MM
-          : beadLengthMm(materialById.get(b.material_id))),
-      0
-    );
+    const mm = (design.beads ?? []).reduce((sum, b) => sum + advanceMm(b, materialById), 0);
     return mm / MM_PER_INCH;
   }, [design, materialById]);
 
