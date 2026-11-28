@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { authorizedUser, isOwnDesignPhoto } from "@/lib/api-token";
-import { EtsyError, etsyAccess, etsyErrorResponse, etsyFetch } from "@/lib/etsy-server";
+import {
+  cleanList,
+  cleanTitle,
+  EtsyError,
+  etsyAccess,
+  etsyErrorResponse,
+  etsyFetch,
+  TAG_RULES,
+  MATERIAL_RULES,
+} from "@/lib/etsy-server";
 import { getSupabaseConfig } from "@/lib/supabase-config";
 import { DIMENSION_UNITS, MAX_DESIGN_PHOTOS, WEIGHT_UNITS } from "@/lib/types";
 import type { EtsyPublishResult } from "@/lib/etsy";
@@ -41,40 +50,6 @@ const BodySchema = z.object({
   photo_paths: z.array(z.string().max(300)).max(MAX_DESIGN_PHOTOS),
 });
 
-// Etsy's character rules (from the createDraftListing reference). Cleaning
-// here beats a 400 for a stray emoji or slash in generated text.
-function cleanTitle(title: string): string {
-  let t = title.replace(/[^\p{L}\p{Nd}\p{P}\p{Sm}\p{Zs}™©®]/gu, " ");
-  // %, :, & and + may each appear only once; later ampersands become "and".
-  for (const ch of ["%", ":", "&", "+"]) {
-    const first = t.indexOf(ch);
-    if (first === -1) continue;
-    const tail = t.slice(first + 1).split(ch).join(ch === "&" ? "and" : "");
-    t = t.slice(0, first + 1) + tail;
-  }
-  return t.replace(/\s+/g, " ").trim().slice(0, 140);
-}
-
-function cleanList(items: string[], invalid: RegExp, maxLen: number, maxCount: number): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of items) {
-    // Stripped characters become spaces so "boho/gift" stays two words.
-    let item = raw.replace(invalid, " ").replace(/\s+/g, " ").trim();
-    if (item.length > maxLen) {
-      // Cut at a word boundary rather than mid-word when there is one.
-      const cut = item.slice(0, maxLen + 1).lastIndexOf(" ");
-      item = (cut > 0 ? item.slice(0, cut) : item.slice(0, maxLen)).trim();
-    }
-    const key = item.toLowerCase();
-    if (!item || seen.has(key)) continue;
-    seen.add(key);
-    out.push(item);
-    if (out.length === maxCount) break;
-  }
-  return out;
-}
-
 export async function POST(request: NextRequest) {
   const user = await authorizedUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
@@ -107,9 +82,9 @@ export async function POST(request: NextRequest) {
       type: "physical",
       shipping_profile_id: String(body.shipping_profile_id),
     });
-    const tags = cleanList(body.tags, /[^\p{L}\p{Nd}\p{Zs}\-'™©®]/gu, 20, 13);
+    const tags = cleanList(body.tags, ...TAG_RULES);
     if (tags.length) form.set("tags", tags.join(","));
-    const materials = cleanList(body.materials ?? [], /[^\p{L}\p{Nd}\p{Zs}]/gu, 45, 13);
+    const materials = cleanList(body.materials ?? [], ...MATERIAL_RULES);
     if (materials.length) form.set("materials", materials.join(","));
     if (body.readiness_state_id) form.set("readiness_state_id", String(body.readiness_state_id));
     if (body.return_policy_id) form.set("return_policy_id", String(body.return_policy_id));

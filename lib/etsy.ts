@@ -172,3 +172,25 @@ export async function fetchEtsyListingImage(listingId: number, token: string, in
   const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
   return new File([blob], `etsy-${listingId}-${index + 1}.${ext}`, { type: blob.type || "image/jpeg" });
 }
+
+// --- updating an existing listing (GRA-59) ---
+
+/** Only the fields present are changed on Etsy. Photos are never touched. */
+export interface EtsyUpdateRequest {
+  listing_id: number;
+  title?: string;
+  description?: string;
+  tags?: string[];
+  materials?: string[];
+  price?: number;
+}
+
+export interface EtsyUpdateResult {
+  /** The fields Etsy accepted, e.g. ["title", "tags", "price"]. */
+  updated: string[];
+  /** Why the price wasn't changed, when it was asked for and wasn't. */
+  price_note: string | null;
+}
+
+export const updateEtsyListing = (req: EtsyUpdateRequest) =>
+  call<EtsyUpdateResult>("/api/etsy/update", { method: "POST", body: JSON.stringify(req) });

@@ -22,6 +22,7 @@ import {
 import BeadSwatch from "@/components/BeadSwatch";
 import EtsyPublish, { EtsyConnectionBar } from "@/components/EtsyPublish";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
+import EtsyUpdate from "@/components/EtsyUpdate";
 import {
   CURRENT_ERA_WHEN_MADE,
   fetchEtsyShop,
@@ -1291,6 +1292,11 @@ export default function PricingStudio({ materials }: Props) {
                   Connect your Etsy shop at the top of the page to publish this
                   listing as a draft.
                 </p>
+              )}
+              {/* A linked design updates its live listing (GRA-59); the
+                  panel renders nothing when the link has no listing id. */}
+              {design && etsyShop?.connected && listing && (
+                <EtsyUpdate design={design} listing={listing} />
               )}
               {design && settingsLoaded && etsyShop?.connected && (
                 <EtsyPublish
