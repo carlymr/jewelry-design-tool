@@ -141,6 +141,16 @@ export interface EtsyListingDetail {
   image_tokens: string[];
 }
 
+/** The listing id in an Etsy listing URL (…/listing/123456789/…), or null. */
+export function etsyListingId(url: string | null | undefined): number | null {
+  const m = url ? /\/listing\/(\d+)/.exec(url) : null;
+  return m ? Number(m[1]) : null;
+}
+
+/** The ids of the listings these URLs point at. */
+export const etsyListingIds = (urls: (string | null | undefined)[]) =>
+  new Set(urls.map(etsyListingId).filter((id): id is number => id !== null));
+
 export const fetchEtsyListings = (offset: number) =>
   call<{ count: number; offset: number; results: EtsyListingSummary[] }>(
     `/api/etsy/listings?offset=${offset}`

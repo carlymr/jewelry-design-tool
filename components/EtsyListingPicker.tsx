@@ -17,6 +17,8 @@ interface Props {
   onPickMany?: (listings: EtsyListingSummary[]) => void;
   /** The multi-select button's verb, e.g. "Add to queue". */
   manyLabel?: string;
+  /** Listings to leave out: ones that already have a design or are queued. */
+  hiddenIds?: Set<number>;
   onClose: () => void;
 }
 
@@ -25,6 +27,7 @@ export default function EtsyListingPicker({
   onPick,
   onPickMany,
   manyLabel = "Add",
+  hiddenIds,
   onClose,
 }: Props) {
   const [picked, setPicked] = useState<Set<number>>(new Set());
@@ -62,7 +65,9 @@ export default function EtsyListingPicker({
   }, []);
 
   const q = query.trim().toLowerCase();
-  const shown = q ? results.filter((l) => l.title.toLowerCase().includes(q)) : results;
+  const available = hiddenIds ? results.filter((l) => !hiddenIds.has(l.listing_id)) : results;
+  const hiddenCount = results.length - available.length;
+  const shown = q ? available.filter((l) => l.title.toLowerCase().includes(q)) : available;
   const hasMore = total !== null && results.length < total;
 
   return (
@@ -94,6 +99,11 @@ export default function EtsyListingPicker({
         </div>
         <div className="flex-1 overflow-y-auto">
           {error && <p className="px-4 py-3 text-sm text-red-700">{error}</p>}
+          {hiddenCount > 0 && (
+            <p className="px-4 py-2 text-xs text-gray-600">
+              {hiddenCount} already imported or queued {hiddenCount === 1 ? "is" : "are"} hidden.
+            </p>
+          )}
           {!error && total === 0 && (
             <p className="px-4 py-3 text-sm text-gray-600">No active listings in your shop.</p>
           )}

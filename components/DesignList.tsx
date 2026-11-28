@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Plus, Trash2 } from "lucide-react";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
-import type { EtsyListingSummary } from "@/lib/etsy";
+import { etsyListingIds, type EtsyListingSummary } from "@/lib/etsy";
 import { listDesigns } from "@/lib/designs";
 import { designPhotoUrls } from "@/lib/design-photos";
 import {
@@ -184,6 +184,10 @@ export default function DesignList() {
           manyLabel="Add to queue"
           onClose={() => setPickingEtsy(false)}
           onPickMany={queueFromEtsy}
+          hiddenIds={etsyListingIds([
+            ...(designs ?? []).map((d) => d.etsy_listing_url),
+            ...(queue ?? []).map((i) => i.etsy?.url),
+          ])}
         />
       )}
 
