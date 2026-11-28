@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { ImageIcon, Trash2, Camera } from "lucide-react";
 import {
   addToImportQueue,
   listImportQueue,
   MAX_QUEUE_PHOTOS,
+  queueThumbnailUrls,
   removeImportQueueItem,
   type ImportQueueItem,
 } from "@/lib/import-queue";
@@ -24,6 +26,9 @@ export default function QueuePage() {
   const libraryRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
 
+  // First-photo thumbnails for the queue rows, keyed by item id.
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+
   const load = () =>
     listImportQueue()
       .then(setItems)
@@ -31,6 +36,12 @@ export default function QueuePage() {
   useEffect(() => {
     load();
   }, []);
+  useEffect(() => {
+    if (!items?.length) return;
+    queueThumbnailUrls(items)
+      .then(setThumbs)
+      .catch(() => {}); // rows still work without thumbnails
+  }, [items]);
 
   // Thumbnails for the photos about to be queued; revoked as they change.
   const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
@@ -180,15 +191,32 @@ export default function QueuePage() {
         <ul className="divide-y divide-gray-200 border border-gray-200 rounded-lg">
           {items?.map((item) => (
             <li key={item.id} className="flex items-center gap-3 p-3">
-              <div className="flex-1 min-w-0">
-                <p className="text-sm text-gray-900 truncate">
-                  {item.description || "No description"}
-                </p>
-                <p className="text-xs text-gray-500">
-                  {item.photo_paths.length} photo{item.photo_paths.length === 1 ? "" : "s"} ·{" "}
-                  {new Date(item.created_at).toLocaleString()}
-                </p>
-              </div>
+              {/* Opens the review on the design board, where the queued set is identified and checked. */}
+              <Link
+                href={`/?queue=${item.id}`}
+                title="Review this set on the design board"
+                className="flex flex-1 min-w-0 items-center gap-3"
+              >
+                {thumbs[item.id] ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={thumbs[item.id]}
+                    alt=""
+                    className="w-14 h-14 shrink-0 object-cover rounded-md bg-gray-100"
+                  />
+                ) : (
+                  <div className="w-14 h-14 shrink-0 rounded-md bg-gray-100" />
+                )}
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-gray-900 truncate">
+                    {item.description || "No description"}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {item.photo_paths.length} photo{item.photo_paths.length === 1 ? "" : "s"} ·{" "}
+                    {new Date(item.created_at).toLocaleString()}
+                  </p>
+                </div>
+              </Link>
               <button
                 type="button"
                 onClick={() => discard(item)}

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import {
   listImportQueue,
+  queueThumbnailUrls,
   removeImportQueueItem,
   type ImportQueueItem,
 } from "@/lib/import-queue";
@@ -19,12 +20,20 @@ interface Props {
 export default function ImportQueueModal({ onPick, onClose }: Props) {
   const [items, setItems] = useState<ImportQueueItem[] | null>(null);
   const [error, setError] = useState("");
+  // First-photo thumbnails, keyed by item id, so sets can be told apart.
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
 
   useEffect(() => {
     listImportQueue()
       .then(setItems)
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't load the queue."));
   }, []);
+  useEffect(() => {
+    if (!items?.length) return;
+    queueThumbnailUrls(items)
+      .then(setThumbs)
+      .catch(() => {}); // rows still work without thumbnails
+  }, [items]);
 
   const discard = async (item: ImportQueueItem) => {
     if (!confirm("Discard these queued photos?")) return;
@@ -75,15 +84,27 @@ export default function ImportQueueModal({ onPick, onClose }: Props) {
                 <button
                   type="button"
                   onClick={() => onPick(item)}
-                  className="flex-1 min-w-0 text-left px-4 py-3 hover:bg-purple-50"
+                  className="flex flex-1 min-w-0 items-center gap-3 text-left px-4 py-3 hover:bg-purple-50"
                 >
-                  <span className="block text-sm text-gray-900 truncate">
-                    {item.description || "No description"}
-                  </span>
-                  <span className="block text-xs text-gray-500">
-                    {item.photo_paths.length} photo{item.photo_paths.length === 1 ? "" : "s"} ·{" "}
-                    {new Date(item.created_at).toLocaleDateString()}
-                  </span>
+                  {thumbs[item.id] ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={thumbs[item.id]}
+                      alt=""
+                      className="w-14 h-14 shrink-0 object-cover rounded-md bg-gray-100"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 shrink-0 rounded-md bg-gray-100" />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <span className="block text-sm text-gray-900 truncate">
+                      {item.description || "No description"}
+                    </span>
+                    <span className="block text-xs text-gray-500">
+                      {item.photo_paths.length} photo{item.photo_paths.length === 1 ? "" : "s"} ·{" "}
+                      {new Date(item.created_at).toLocaleDateString()}
+                    </span>
+                  </div>
                 </button>
                 <button
                   type="button"

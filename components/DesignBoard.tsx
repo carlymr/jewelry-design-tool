@@ -28,7 +28,11 @@ import MaterialDetailModal from "@/components/MaterialDetail";
 import PieceImport from "@/components/PieceImport";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
 import ImportQueueModal from "@/components/ImportQueueModal";
-import { loadImportQueuePhotos, type ImportQueueItem } from "@/lib/import-queue";
+import {
+  listImportQueue,
+  loadImportQueuePhotos,
+  type ImportQueueItem,
+} from "@/lib/import-queue";
 import { fetchEtsyListing, fetchEtsyListingImage, type EtsyListingSummary } from "@/lib/etsy";
 import { useSession } from "@/components/AuthGate";
 import { apiHeaders } from "@/lib/auth";
@@ -1067,6 +1071,27 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
       );
     }
   };
+
+  // A link from the phone queue page (/queue) opens that set's review here.
+  // The parameter is cleared at once, so a reload doesn't reopen it.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("queue");
+    if (!id) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    listImportQueue()
+      .then((items) => {
+        const item = items.find((i) => i.id === id);
+        if (item) importFromQueue(item);
+        else setImportNotice("That queue item is no longer there.");
+      })
+      .catch((e) =>
+        setImportNotice(
+          `Couldn't open that queue item: ${e instanceof Error ? e.message : "unknown error"}`
+        )
+      );
+    // Runs once on load, so the handler and setters it closes over are not deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openFromEtsy = () => {
     if (dirty && !confirm("Discard unsaved changes to the current design?")) return;

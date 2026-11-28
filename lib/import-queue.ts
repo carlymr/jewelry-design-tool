@@ -54,6 +54,19 @@ export async function addToImportQueue(
   }
 }
 
+/** A display URL for each item's first photo, keyed by item id. */
+export async function queueThumbnailUrls(
+  items: ImportQueueItem[]
+): Promise<Record<string, string>> {
+  const urls = await designPhotoUrls(items.map((i) => i.photo_paths[0]));
+  const byItem: Record<string, string> = {};
+  for (const item of items) {
+    const url = urls[item.photo_paths[0]];
+    if (url) byItem[item.id] = url;
+  }
+  return byItem;
+}
+
 /** Downloads a queue item's photos as files, in their stored order. */
 export async function loadImportQueuePhotos(item: ImportQueueItem): Promise<File[]> {
   const urls = await designPhotoUrls(item.photo_paths);
