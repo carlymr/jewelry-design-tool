@@ -1,13 +1,16 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Camera, Gem } from "lucide-react";
+import BeadSwatch from "@/components/BeadSwatch";
 import QueueForm from "@/components/QueueForm";
+import { formatSizeMm } from "@/lib/bead-visual";
 import { useMaterials } from "@/lib/useMaterials";
 import { replaceMaterialFace } from "@/lib/materials";
 import { isGeneric } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
-import type { Material } from "@/lib/types";
+import { listOrders, receiptUrl } from "@/lib/orders";
+import type { Material, Order } from "@/lib/types";
 
 // The phone page for adding pictures (GRA-57): queue photos for a new design,
 // and photograph the cabochons that don't have a face photo yet. Nothing here
@@ -30,6 +33,15 @@ export default function AddPage() {
   const needing = cabochonsNeedingFace(materials);
   // An empty list only means "all done" when the list actually loaded.
   const loaded = !loading && !loadError;
+
+  // Orders give each stone its seller and receipt. The rows work without
+  // them, so a failed load only leaves those details out.
+  const [orders, setOrders] = useState<Map<string, Order>>(new Map());
+  useEffect(() => {
+    listOrders()
+      .then((list) => setOrders(new Map(list.map((o) => [o.id, o]))))
+      .catch(() => {});
+  }, []);
 
   return (
     <main className="max-w-xl mx-auto p-4 sm:p-6">
@@ -61,7 +73,12 @@ export default function AddPage() {
         </p>
         <ul className="divide-y divide-gray-200 border border-gray-200 rounded-lg">
           {needing.map((m) => (
-            <FaceRow key={m.id} material={m} onDone={refresh} />
+            <FaceRow
+              key={m.id}
+              material={m}
+              order={m.order_id ? orders.get(m.order_id) ?? null : null}
+              onDone={refresh}
+            />
           ))}
         </ul>
       </section>
@@ -69,10 +86,42 @@ export default function AddPage() {
   );
 }
 
-function FaceRow({ material, onDone }: { material: Material; onDone: () => Promise<void> }) {
+function FaceRow({
+  material,
+  order,
+  onDone,
+}: {
+  material: Material;
+  order: Order | null;
+  onDone: () => Promise<void>;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  // What tells one stone from another: its size and face shape, who sold it,
+  // and the listing's own selection text (often the stone's code and size).
+  const visual = material.visual;
+  const size = formatSizeMm(visual);
+  // A missing outline means the shape isn't known, so nothing is claimed.
+  const shape = visual?.outline ?? null;
+  const seller = order?.seller || material.supplier || null;
+  const variation = material.source?.variation ?? null;
+
+  // The receipt link is signed for a few minutes, so it's made on tap. The tab
+  // is opened first: phones block a tab opened after waiting.
+  const openReceipt = async () => {
+    if (!order?.receipt_path) return;
+    const tab = window.open("", "_blank");
+    try {
+      const url = await receiptUrl(order.receipt_path, material.source?.page);
+      if (tab) tab.location.href = url;
+      else window.location.href = url;
+    } catch (e) {
+      tab?.close();
+      setError(`Couldn't open the receipt${e instanceof Error ? ` (${e.message})` : ""}.`);
+    }
+  };
 
   const attach = async (file: File) => {
     setBusy(true);
@@ -93,9 +142,30 @@ function FaceRow({ material, onDone }: { material: Material; onDone: () => Promi
 
   return (
     <li className="flex items-center gap-3 p-3">
-      <Gem className="w-5 h-5 shrink-0 text-gray-400" aria-hidden />
+      {visual ? (
+        <span className="shrink-0" aria-hidden>
+          <BeadSwatch visual={visual} size={36} seed={material.id} />
+        </span>
+      ) : (
+        <Gem className="w-5 h-5 shrink-0 text-gray-400" aria-hidden />
+      )}
       <div className="flex-1 min-w-0">
-        <p className="text-sm text-gray-900 truncate">{material.name}</p>
+        <p className="text-sm text-gray-900">{material.name}</p>
+        {(size || shape) && (
+          <p className="text-xs text-gray-700">{[size, shape].filter(Boolean).join(" · ")}</p>
+        )}
+        {variation && <p className="text-xs text-gray-600 break-words">{variation}</p>}
+        {(seller || order?.receipt_path) && (
+          <p className="text-xs text-gray-600">
+            {seller}
+            {seller && order?.receipt_path && " · "}
+            {order?.receipt_path && (
+              <button type="button" onClick={openReceipt} className="py-1 text-purple-700 underline">
+                Receipt
+              </button>
+            )}
+          </p>
+        )}
         {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
       </div>
       <button
