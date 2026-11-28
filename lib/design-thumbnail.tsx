@@ -40,20 +40,20 @@ export function thumbnailWindow<T extends { visual: BeadVisual | null }>(element
   return elements.slice(start, start + THUMB_ELEMENTS);
 }
 
-/** One element of the crop, with its face photo already loaded (or null). */
-interface CropItem {
-  visual: BeadVisual | null;
-  face: string | null;
-}
-
 /** The crop as an SVG: a string through the middle, with each bead placed at
- * its advance along it. Pendants hang below, as on the board. */
-function ThumbnailStrand({ items: crop }: { items: CropItem[] }) {
-  const visuals = crop.map((c) => c.visual);
+ * its advance along it. Pendants hang below, as on the board. `faces` runs
+ * alongside `visuals`: a data URL, or null for the generated look. */
+function ThumbnailStrand({
+  visuals,
+  faces,
+}: {
+  visuals: (BeadVisual | null)[];
+  faces: (string | null)[];
+}) {
   let x = 0;
   const items = visuals.map((v, i) => {
     const length = beadLengthMm({ visual: v });
-    const item = { v, i, cx: x + length / 2, face: crop[i].face };
+    const item = { v, i, cx: x + length / 2, face: faces[i] };
     x += length;
     return item;
   });
@@ -109,23 +109,28 @@ function ThumbnailStrand({ items: crop }: { items: CropItem[] }) {
  * URL), so drawing it onto the canvas can't taint the canvas. Null when it
  * can't be read; the stone is then drawn generated. */
 async function faceDataUrl(path: string): Promise<string | null> {
+  let bitmap: ImageBitmap | undefined;
   try {
     const url = (await materialFaceUrls([path]))[path];
     if (!url) return null;
     const res = await fetch(url);
     if (!res.ok) return null;
-    const bitmap = await createImageBitmap(await res.blob());
+    bitmap = await createImageBitmap(await res.blob());
     const scale = Math.min(1, FACE_PX / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
+    // A transparent photo would turn black in a JPEG, so it goes on white.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
     return canvas.toDataURL("image/jpeg", 0.85);
   } catch {
     return null;
+  } finally {
+    bitmap?.close();
   }
 }
 
@@ -143,9 +148,18 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 export async function renderDesignThumbnail(elements: ThumbElement[]): Promise<Blob | null> {
   const crop = thumbnailWindow(elements);
   if (!crop.some((e) => e.visual)) return null;
-  const faces = await Promise.all(crop.map((e) => (e.facePath ? faceDataUrl(e.facePath) : null)));
-  const items: CropItem[] = crop.map((e, i) => ({ visual: e.visual, face: faces[i] }));
-  const markup = renderToStaticMarkup(<ThumbnailStrand items={items} />);
+  // A stone can appear several times in a strand; each face is loaded once.
+  const loaded = new Map<string, Promise<string | null>>();
+  const faces = await Promise.all(
+    crop.map((e) => {
+      if (!e.facePath) return null;
+      if (!loaded.has(e.facePath)) loaded.set(e.facePath, faceDataUrl(e.facePath));
+      return loaded.get(e.facePath)!;
+    })
+  );
+  const markup = renderToStaticMarkup(
+    <ThumbnailStrand visuals={crop.map((e) => e.visual)} faces={faces} />
+  );
   const svgUrl = URL.createObjectURL(new Blob([markup], { type: "image/svg+xml" }));
   try {
     const img = await loadImage(svgUrl);
