@@ -27,6 +27,8 @@ import SearchField from "@/components/SearchField";
 import MaterialDetailModal from "@/components/MaterialDetail";
 import PieceImport from "@/components/PieceImport";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
+import ImportQueueModal from "@/components/ImportQueueModal";
+import { loadImportQueuePhotos, type ImportQueueItem } from "@/lib/import-queue";
 import { fetchEtsyListing, fetchEtsyListingImage, type EtsyListingSummary } from "@/lib/etsy";
 import { useSession } from "@/components/AuthGate";
 import { apiHeaders } from "@/lib/auth";
@@ -240,13 +242,16 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importNotice, setImportNotice] = useState("");
-  // Starting a design from an existing Etsy listing (GRA-53): the picker, then
-  // the listing's photos and link handed to the photo import.
+  // Starting a design from an existing Etsy listing (GRA-53) or from the phone
+  // import queue (GRA-54): the picker, then the photos and details handed to
+  // the photo import. `seed` is what the import opens with.
   const [pickingEtsy, setPickingEtsy] = useState(false);
-  const [etsyImport, setEtsyImport] = useState<{
+  const [pickingQueue, setPickingQueue] = useState(false);
+  const [seed, setSeed] = useState<{
     photos: File[];
     description: string;
-    url: string;
+    etsyUrl?: string;
+    queueItem?: ImportQueueItem;
   } | null>(null);
   const [generating, setGenerating] = useState(false);
   // Which material's detail modal is open (id, so a post-save refresh flows
@@ -1039,6 +1044,29 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
     setImporting(true);
   };
 
+  const openFromQueue = () => {
+    if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
+    setImportNotice("");
+    setPickingQueue(true);
+  };
+
+  // Queued photos come back from storage; the item is removed only once its
+  // design is saved (in PieceImport).
+  const importFromQueue = async (item: ImportQueueItem) => {
+    setPickingQueue(false);
+    setImportNotice("Loading the queued photos…");
+    try {
+      const photos = await loadImportQueuePhotos(item);
+      setSeed({ photos, description: item.description ?? "", queueItem: item });
+      setImportNotice("");
+      setImporting(true);
+    } catch (e) {
+      setImportNotice(
+        `Couldn't load that queue item: ${e instanceof Error ? e.message : "unknown error"}`
+      );
+    }
+  };
+
   const openFromEtsy = () => {
     if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
     setImportNotice("");
@@ -1059,7 +1087,7 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
           .slice(0, 4)
           .map((imageId, i) => fetchEtsyListingImage(detail.listing_id, imageId, i))
       );
-      setEtsyImport({ photos, description: detail.title.slice(0, 300), url: detail.url });
+      setSeed({ photos, description: detail.title.slice(0, 300), etsyUrl: detail.url });
       setImportNotice("");
       setImporting(true);
     } catch (e) {
@@ -1440,6 +1468,13 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
           className="px-3 py-2 border border-gray-300 rounded-md text-sm bg-white hover:bg-gray-50"
         >
           From photo…
+        </button>
+        <button
+          type="button"
+          onClick={openFromQueue}
+          className="px-3 py-2 border border-gray-300 rounded-md text-sm bg-white hover:bg-gray-50"
+        >
+          From queue…
         </button>
         <button
           type="button"
@@ -2363,18 +2398,23 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
         />
       )}
 
+      {pickingQueue && (
+        <ImportQueueModal onClose={() => setPickingQueue(false)} onPick={importFromQueue} />
+      )}
+
       {importing && (
         <PieceImport
           materials={materials}
           onClose={() => {
             setImporting(false);
-            setEtsyImport(null);
+            setSeed(null);
           }}
           onImported={handleImported}
           onMaterialsChanged={onMaterialsChanged}
-          initialPhotos={etsyImport?.photos}
-          initialDescription={etsyImport?.description}
-          etsyListingUrl={etsyImport?.url}
+          initialPhotos={seed?.photos}
+          initialDescription={seed?.description}
+          etsyListingUrl={seed?.etsyUrl}
+          queueItem={seed?.queueItem}
         />
       )}
 

@@ -10,6 +10,7 @@ import { isLot } from "@/lib/lots";
 import { namingIssue } from "@/lib/naming";
 import { genericsForIdentify, inventoryForIdentify, lotsForIdentify } from "@/lib/identify";
 import { updateDesign } from "@/lib/designs";
+import { removeImportQueueItem, type ImportQueueItem } from "@/lib/import-queue";
 import {
   createImportedDesign,
   identifyPhotos,
@@ -37,6 +38,9 @@ interface Props {
   initialPhotos?: File[];
   initialDescription?: string;
   etsyListingUrl?: string;
+  /** The import queue item these photos came from (GRA-54), removed once the
+   * design is saved. */
+  queueItem?: ImportQueueItem;
 }
 
 const PHOTO_TIPS =
@@ -53,6 +57,7 @@ export default function PieceImport({
   initialPhotos,
   initialDescription,
   etsyListingUrl,
+  queueItem,
 }: Props) {
   const [step, setStep] = useState<"capture" | "review">("capture");
   const [description, setDescription] = useState(initialDescription ?? "");
@@ -294,10 +299,24 @@ export default function PieceImport({
         }
       }
       const { photoError, skipped } = created;
+      // A queued set is used up once its design is saved. If the design's
+      // photos failed, the queue item stays so the photos aren't lost; the
+      // design already exists, so a second review would make a duplicate.
+      let queueNote: string | null = null;
+      if (queueItem && !photoError) {
+        try {
+          await removeImportQueueItem(queueItem);
+        } catch {
+          queueNote = "The design is saved, but its queue item couldn't be cleared";
+        }
+      } else if (queueItem) {
+        queueNote = "The queued photos are kept in the queue";
+      }
       const notes = [
         skipped > 0 ? `${skipped} strand element${skipped === 1 ? "" : "s"} left out` : null,
         photoError ? `Design saved, but its photos failed: ${photoError}` : null,
         linkError ? `Design saved, but its Etsy link failed: ${linkError}` : null,
+        queueNote,
       ].filter(Boolean);
       onImported(design, notes.length ? notes.join(". ") : null);
     } catch (e) {
