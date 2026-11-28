@@ -1123,8 +1123,11 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
       // The list's picture (GRA-56). Written after the save, so a failed
       // picture never loses the design; the owner is told, and the design stays.
       try {
-        const visuals = beads.map((b) => materialById.get(b.material_id)?.visual ?? null);
-        const path = await saveDesignThumbnail(saved.id, saved.thumbnail_path, visuals);
+        const elements = beads.map((b) => {
+          const m = materialById.get(b.material_id);
+          return { visual: m?.visual ?? null, facePath: m?.face_path ?? null };
+        });
+        const path = await saveDesignThumbnail(saved.id, saved.thumbnail_path, elements);
         setImportNotice("");
         if (path) {
           setDesigns((prev) =>

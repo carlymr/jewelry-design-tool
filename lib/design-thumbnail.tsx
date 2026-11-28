@@ -3,39 +3,57 @@ import { Bead } from "@/components/BeadSwatch";
 import type { BeadVisual } from "@/lib/bead-visual";
 import { beadLengthMm, isPendant, pendantGeometry } from "@/lib/strand-spacing";
 import { DESIGN_PHOTOS_BUCKET, deleteDesignPhotos } from "@/lib/design-photos";
+import { materialFaceUrls, type FaceImage } from "@/lib/material-faces";
 import { updateDesign } from "@/lib/designs";
 import { uploadOwnedPhoto } from "@/lib/photo-upload";
 
 // The design's thumbnail (GRA-56): a few beads of the strand, centred on the
 // first cabochon (or the middle when there is none), drawn in a straight row
 // with the board's own bead renderer. It's a picture for the design list, so
-// it's small. Stones show their generated look: face photos and bezel settings
-// are not drawn, so a set stone looks like a bare cabochon here.
+// it's small. Cabochons show their face photo when they have one (inlined, so
+// the picture stays readable); bezel settings are not drawn, so a set stone
+// looks like a bare cabochon here.
+
+/** One element of a strand as the thumbnail sees it. */
+export interface ThumbElement {
+  visual: BeadVisual | null;
+  /** The cabochon's face photo in storage (materials.face_path), if any. */
+  facePath: string | null;
+}
 
 /** Elements in the crop. Odd, so the anchor sits in the middle. */
 export const THUMB_ELEMENTS = 7;
 /** Output pixels per millimetre of the crop. */
 const PX_PER_MM = 10;
 const PAD_MM = 4;
+/** Longest side of a face photo once shrunk for the thumbnail. */
+const FACE_PX = 240;
 
 /** The slice of the strand to draw: THUMB_ELEMENTS long, centred on the first
  * cabochon, or on the middle element when the strand has none. */
-export function thumbnailWindow(visuals: (BeadVisual | null)[]): (BeadVisual | null)[] {
-  if (visuals.length === 0) return [];
-  let anchor = visuals.findIndex((v) => v?.shape === "cabochon");
-  if (anchor < 0) anchor = Math.floor(visuals.length / 2);
+export function thumbnailWindow<T extends { visual: BeadVisual | null }>(elements: T[]): T[] {
+  if (elements.length === 0) return [];
+  let anchor = elements.findIndex((e) => e.visual?.shape === "cabochon");
+  if (anchor < 0) anchor = Math.floor(elements.length / 2);
   const half = Math.floor(THUMB_ELEMENTS / 2);
-  const start = Math.max(0, Math.min(anchor - half, visuals.length - THUMB_ELEMENTS));
-  return visuals.slice(start, start + THUMB_ELEMENTS);
+  const start = Math.max(0, Math.min(anchor - half, elements.length - THUMB_ELEMENTS));
+  return elements.slice(start, start + THUMB_ELEMENTS);
+}
+
+/** One element of the crop, with its face photo already loaded (or null). */
+interface CropItem {
+  visual: BeadVisual | null;
+  face: string | null;
 }
 
 /** The crop as an SVG: a string through the middle, with each bead placed at
  * its advance along it. Pendants hang below, as on the board. */
-function ThumbnailStrand({ visuals }: { visuals: (BeadVisual | null)[] }) {
+function ThumbnailStrand({ items: crop }: { items: CropItem[] }) {
+  const visuals = crop.map((c) => c.visual);
   let x = 0;
   const items = visuals.map((v, i) => {
     const length = beadLengthMm({ visual: v });
-    const item = { v, i, cx: x + length / 2 };
+    const item = { v, i, cx: x + length / 2, face: crop[i].face };
     x += length;
     return item;
   });
@@ -61,7 +79,7 @@ function ThumbnailStrand({ visuals }: { visuals: (BeadVisual | null)[] }) {
     >
       <rect x={left - PAD_MM} y={top} width={width} height={height} fill="#ffffff" />
       <line x1={0} y1={0} x2={total} y2={0} stroke="#a8a29e" strokeWidth={0.6} />
-      {items.map(({ v, i, cx }) => {
+      {items.map(({ v, i, cx, face }) => {
         if (!v) return null; // an unset element keeps its place, drawn as nothing
         const seed = `thumb-${i}`;
         // A pendant hangs from its bail, with its stone turned by its stored
@@ -69,19 +87,46 @@ function ThumbnailStrand({ visuals }: { visuals: (BeadVisual | null)[] }) {
         const g = isPendant(v) ? pendantGeometry(v) : null;
         const stoneY = g ? g.stoneTop + g.stoneL / 2 : 0;
         const turn = g ? g.turn : 0;
+        // The stone is turned by `turn` as a whole, so its photo is turned back
+        // by the same amount to read as taken (as the board does).
+        const faceImage: FaceImage | null = face ? { href: face, rotation: (360 - turn) % 360 } : null;
         return (
           <g key={seed} transform={`translate(${cx} 0)`}>
             {g?.bail && (
               <circle cx={0} cy={g.bailR * 0.6} r={g.bailR} fill="none" stroke="#9ca3af" strokeWidth={0.4} />
             )}
             <g transform={`translate(0 ${stoneY}) rotate(${turn}) translate(${-v.length_mm / 2} ${-v.width_mm / 2})`}>
-              <Bead visual={v} pxPerMm={1} seed={seed} />
+              <Bead visual={v} pxPerMm={1} seed={seed} face={faceImage} />
             </g>
           </g>
         );
       })}
     </svg>
   );
+}
+
+/** A face photo as an inline JPEG, shrunk to thumbnail size. Inline (a data
+ * URL), so drawing it onto the canvas can't taint the canvas. Null when it
+ * can't be read; the stone is then drawn generated. */
+async function faceDataUrl(path: string): Promise<string | null> {
+  try {
+    const url = (await materialFaceUrls([path]))[path];
+    if (!url) return null;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const bitmap = await createImageBitmap(await res.blob());
+    const scale = Math.min(1, FACE_PX / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    return canvas.toDataURL("image/jpeg", 0.85);
+  } catch {
+    return null;
+  }
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -93,12 +138,14 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Draws the thumbnail for a strand's visuals as a PNG, or null when there is
- * nothing to draw. */
-export async function renderDesignThumbnail(visuals: (BeadVisual | null)[]): Promise<Blob | null> {
-  const crop = thumbnailWindow(visuals);
-  if (!crop.some(Boolean)) return null;
-  const markup = renderToStaticMarkup(<ThumbnailStrand visuals={crop} />);
+/** Draws the thumbnail for a strand as a PNG, or null when there is nothing to
+ * draw. Face photos are loaded only for the elements in the crop. */
+export async function renderDesignThumbnail(elements: ThumbElement[]): Promise<Blob | null> {
+  const crop = thumbnailWindow(elements);
+  if (!crop.some((e) => e.visual)) return null;
+  const faces = await Promise.all(crop.map((e) => (e.facePath ? faceDataUrl(e.facePath) : null)));
+  const items: CropItem[] = crop.map((e, i) => ({ visual: e.visual, face: faces[i] }));
+  const markup = renderToStaticMarkup(<ThumbnailStrand items={items} />);
   const svgUrl = URL.createObjectURL(new Blob([markup], { type: "image/svg+xml" }));
   try {
     const img = await loadImage(svgUrl);
@@ -124,9 +171,9 @@ export async function renderDesignThumbnail(visuals: (BeadVisual | null)[]): Pro
 export async function saveDesignThumbnail(
   designId: string,
   previousPath: string | null,
-  visuals: (BeadVisual | null)[]
+  elements: ThumbElement[]
 ): Promise<string | null> {
-  const blob = await renderDesignThumbnail(visuals);
+  const blob = await renderDesignThumbnail(elements);
   if (!blob) {
     // Nothing left to draw (an emptied strand): the old picture no longer
     // matches the design, so the row stops pointing at it.
