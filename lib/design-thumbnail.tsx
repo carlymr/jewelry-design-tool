@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { Bead } from "@/components/BeadSwatch";
-import { stoneTurn, type BeadVisual } from "@/lib/bead-visual";
-import { beadLengthMm, CABOCHON_BAIL_MM, hasBail, isPendant } from "@/lib/strand-spacing";
+import type { BeadVisual } from "@/lib/bead-visual";
+import { beadLengthMm, isPendant, pendantGeometry } from "@/lib/strand-spacing";
 import { DESIGN_PHOTOS_BUCKET, deleteDesignPhotos } from "@/lib/design-photos";
 import { updateDesign } from "@/lib/designs";
 import { uploadOwnedPhoto } from "@/lib/photo-upload";
@@ -28,14 +28,6 @@ export function thumbnailWindow(visuals: (BeadVisual | null)[]): (BeadVisual | n
   return visuals.slice(start, start + THUMB_ELEMENTS);
 }
 
-/** How far a pendant hangs below the string, in mm (bail and stone). */
-function pendantDrop(v: BeadVisual): number {
-  const bail = hasBail(v);
-  const stoneTop = bail ? (CABOCHON_BAIL_MM / 2) * 1.6 : 0;
-  const stoneL = stoneTurn(v) % 180 !== 0 ? v.length_mm : v.width_mm;
-  return stoneTop + stoneL;
-}
-
 /** The crop as an SVG: a string through the middle, with each bead placed at
  * its advance along it. Pendants hang below, as on the board. */
 function ThumbnailStrand({ visuals }: { visuals: (BeadVisual | null)[] }) {
@@ -48,7 +40,7 @@ function ThumbnailStrand({ visuals }: { visuals: (BeadVisual | null)[] }) {
   });
   const total = x;
   const halfWidth = Math.max(0, ...visuals.map((v) => (v && !isPendant(v) ? v.width_mm / 2 : 0)));
-  const drop = Math.max(0, ...visuals.map((v) => (v && isPendant(v) ? pendantDrop(v) : 0)));
+  const drop = Math.max(0, ...visuals.map((v) => (v && isPendant(v) ? pendantGeometry(v).drop : 0)));
   const top = -(halfWidth + PAD_MM);
   const height = drop + PAD_MM - top;
   const width = total + PAD_MM * 2;
@@ -65,28 +57,17 @@ function ThumbnailStrand({ visuals }: { visuals: (BeadVisual | null)[] }) {
       {items.map(({ v, i, cx }) => {
         if (!v) return null; // an unset element keeps its place, drawn as nothing
         const seed = `thumb-${i}`;
-        if (isPendant(v)) {
-          const turn = stoneTurn(v);
-          const bail = hasBail(v);
-          const bailR = bail ? CABOCHON_BAIL_MM / 2 : 0;
-          const stoneTop = bail ? bailR * 1.6 : 0;
-          const stoneL = turn % 180 !== 0 ? v.length_mm : v.width_mm;
-          return (
-            <g key={seed} transform={`translate(${cx} 0)`}>
-              {bail && (
-                <circle cx={0} cy={bailR * 0.6} r={bailR} fill="none" stroke="#9ca3af" strokeWidth={0.4} />
-              )}
-              <g
-                transform={`translate(0 ${stoneTop + stoneL / 2}) rotate(${turn}) translate(${-v.length_mm / 2} ${-v.width_mm / 2})`}
-              >
-                <Bead visual={v} pxPerMm={1} seed={seed} />
-              </g>
-            </g>
-          );
-        }
+        // A pendant hangs from its bail, with its stone turned by its stored
+        // turn; an inline element is centred on the string.
+        const g = isPendant(v) ? pendantGeometry(v) : null;
+        const stoneY = g ? g.stoneTop + g.stoneL / 2 : 0;
+        const turn = g ? g.turn : 0;
         return (
           <g key={seed} transform={`translate(${cx} 0)`}>
-            <g transform={`translate(${-v.length_mm / 2} ${-v.width_mm / 2})`}>
+            {g?.bail && (
+              <circle cx={0} cy={g.bailR * 0.6} r={g.bailR} fill="none" stroke="#9ca3af" strokeWidth={0.4} />
+            )}
+            <g transform={`translate(0 ${stoneY}) rotate(${turn}) translate(${-v.length_mm / 2} ${-v.width_mm / 2})`}>
               <Bead visual={v} pxPerMm={1} seed={seed} />
             </g>
           </g>

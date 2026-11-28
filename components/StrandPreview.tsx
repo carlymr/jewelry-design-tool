@@ -2,14 +2,9 @@
 
 import { useMemo } from "react";
 import { Bead } from "@/components/BeadSwatch";
-import { stoneTurn, type BeadVisual } from "@/lib/bead-visual";
+import type { BeadVisual } from "@/lib/bead-visual";
 import { curveGeometry, curvePath } from "@/lib/strand-layout";
-import {
-  beadLengthMm,
-  CABOCHON_BAIL_MM,
-  hasBail,
-  isPendant,
-} from "@/lib/strand-spacing";
+import { beadLengthMm, isPendant, pendantGeometry } from "@/lib/strand-spacing";
 
 // A picture of the strand as it will look on the board's "as worn" view, drawn
 // with the same curve, spacing and bead renderer so the owner can judge the
@@ -87,18 +82,13 @@ export default function StrandPreview({
         if (isPendant(v)) {
           // A pendant hangs from its bail: its local +y points down, and the
           // stone is turned by its stored turn, as on the board.
-          const turn = stoneTurn(v);
-          const vertical = turn % 180 !== 0;
-          const stoneL = vertical ? v.length_mm : v.width_mm;
-          const bail = hasBail(v);
-          const bailR = bail ? CABOCHON_BAIL_MM / 2 : 0;
-          const stoneTop = bail ? bailR * 1.6 : 0;
+          const g = pendantGeometry(v);
           return (
             <g key={p.key} transform={`translate(${pt.x} ${pt.y}) rotate(${pt.hangDeg - 90})`}>
-              {bail && (
-                <circle cx={0} cy={bailR * 0.6} r={bailR} fill="none" stroke="#9ca3af" strokeWidth={0.4} />
+              {g.bail && (
+                <circle cx={0} cy={g.bailR * 0.6} r={g.bailR} fill="none" stroke="#9ca3af" strokeWidth={0.4} />
               )}
-              <g transform={`translate(0 ${stoneTop + stoneL / 2}) rotate(${turn}) translate(${-v.length_mm / 2} ${-v.width_mm / 2})`}>
+              <g transform={`translate(0 ${g.stoneTop + g.stoneL / 2}) rotate(${g.turn}) translate(${-v.length_mm / 2} ${-v.width_mm / 2})`}>
                 <Bead visual={v} pxPerMm={1} seed={p.key} />
               </g>
             </g>
