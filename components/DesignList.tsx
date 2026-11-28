@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { listDesigns } from "@/lib/designs";
 import { designPhotoUrls } from "@/lib/design-photos";
-import { listImportQueue, type ImportQueueItem } from "@/lib/import-queue";
+import { listImportQueue, queueThumbnailUrls, type ImportQueueItem } from "@/lib/import-queue";
 import { DESIGN_STATUS_LABELS, type Design, type DesignStatus } from "@/lib/types";
 
 // The home page (GRA-55): what's waiting for review from the phone, then the
@@ -20,6 +20,8 @@ export default function DesignList() {
   const [designs, setDesigns] = useState<Design[] | null>(null);
   const [queue, setQueue] = useState<ImportQueueItem[] | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  // First-photo pictures for the To review rows, keyed by queue item id.
+  const [queueThumbs, setQueueThumbs] = useState<Record<string, string>>({});
   const [showArchived, setShowArchived] = useState(false);
   const [error, setError] = useState("");
 
@@ -36,6 +38,21 @@ export default function DesignList() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Pictures for the To review rows; signed like the designs' pictures.
+  const queueKey = (queue ?? []).map((i) => i.id).join("|");
+  useEffect(() => {
+    if (!queueKey) return;
+    const refresh = () =>
+      queueThumbnailUrls(queue ?? [])
+        .then(setQueueThumbs)
+        .catch(() => {}); // rows still work without pictures
+    refresh();
+    const timer = setInterval(refresh, PICTURE_REFRESH_MS);
+    return () => clearInterval(timer);
+    // The queue is read once per load; queueKey stands for its contents.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queueKey]);
 
   // Signed display URLs for the pictures, refreshed on a timer.
   const picturePaths = (designs ?? []).flatMap((d) => (d.thumbnail_path ? [d.thumbnail_path] : []));
@@ -107,7 +124,17 @@ export default function DesignList() {
                       href={`/import?queue=${item.id}`}
                       className="flex min-h-11 items-center justify-between gap-3 p-3 hover:bg-purple-50"
                     >
-                      <span className="truncate text-sm text-gray-900">
+                      {queueThumbs[item.id] ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={queueThumbs[item.id]}
+                          alt=""
+                          className="h-14 w-14 shrink-0 rounded-md bg-gray-100 object-cover"
+                        />
+                      ) : (
+                        <div className="h-14 w-14 shrink-0 rounded-md bg-gray-100" />
+                      )}
+                      <span className="min-w-0 flex-1 truncate text-sm text-gray-900">
                         {item.description || "No description"}
                       </span>
                       <span className="shrink-0 text-xs text-gray-600">
