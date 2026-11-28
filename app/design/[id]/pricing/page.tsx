@@ -11,7 +11,9 @@ export default function DesignPricingPage() {
   const { materials, loading, loadError } = useMaterials();
 
   return (
-    <main className="max-w-6xl mx-auto p-6">
+    // The same width as the board's page, so the header and tabs stay put when
+    // switching between the two.
+    <main className="max-w-screen-2xl mx-auto p-6">
       <DesignTabs designId={id} active="pricing" />
 
       {loadError && (
