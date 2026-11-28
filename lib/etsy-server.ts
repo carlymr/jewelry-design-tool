@@ -89,16 +89,66 @@ export async function etsyFetch<T>(
 ): Promise<T> {
   const { keystring, secret } = etsyConfig();
   const { accessToken, headers, ...rest } = init;
-  const res = await fetch(`${API}${path}`, {
-    ...rest,
-    headers: {
-      "x-api-key": `${keystring}:${secret}`,
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      ...headers,
-    },
-  });
-  if (!res.ok) throw await etsyErrorFrom(res);
-  return (await res.json()) as T;
+  // Etsy caps calls per second and answers 429 over the cap. A 429 means the
+  // call wasn't carried out, so it's safe to wait and send it again.
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(`${API}${path}`, {
+      ...rest,
+      headers: {
+        "x-api-key": `${keystring}:${secret}`,
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...headers,
+      },
+    });
+    if (res.status === 429 && attempt < RATE_LIMIT_RETRIES) {
+      const retryAfter = Number(res.headers.get("retry-after"));
+      const waitMs = retryAfter > 0 ? Math.min(retryAfter * 1000, 5000) : 1100;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      continue;
+    }
+    if (!res.ok) throw await etsyErrorFrom(res);
+    return (await res.json()) as T;
+  }
+}
+
+/** How many times a rate-limited call is sent again before giving up. */
+const RATE_LIMIT_RETRIES = 3;
+
+// --- listing photo tokens ---
+//
+// Reading a listing proves it's in the caller's shop. Its photos are then
+// fetched one at a time through listing-image, and re-checking the listing for
+// each photo cost two Etsy calls a photo: a burst that hit Etsy's per-second
+// cap. So the listing route hands out a sealed token per photo instead, and
+// listing-image needs no Etsy API call.
+
+const IMAGE_TOKEN_TTL_MS = 10 * 60 * 1000;
+
+interface ImageToken {
+  /** The caller the token was issued to. */
+  u: string;
+  url: string;
+  exp: number;
+}
+
+export const sealImageUrl = (userId: string, url: string) =>
+  seal({ u: userId, url, exp: Date.now() + IMAGE_TOKEN_TTL_MS } satisfies ImageToken);
+
+/** The photo URL a token stands for, if it was issued to this caller, hasn't
+ * expired, and points at Etsy's image host. Throws otherwise. */
+export function openImageToken(token: string, userId: string): string {
+  let t: ImageToken;
+  try {
+    t = unseal<ImageToken>(token);
+  } catch {
+    throw new EtsyError(400, "Invalid image.");
+  }
+  if (t.u !== userId || t.exp < Date.now()) throw new EtsyError(400, "That image link has expired.");
+  const url = new URL(t.url);
+  if (url.protocol !== "https:" || !/(^|\.)etsystatic\.com$/.test(url.hostname)) {
+    throw new EtsyError(400, "Invalid image.");
+  }
+  return t.url;
 }
 
 interface TokenResponse {

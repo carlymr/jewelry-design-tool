@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizedUser } from "@/lib/api-token";
-import { etsyAccess, EtsyError, etsyErrorResponse, ownedListing } from "@/lib/etsy-server";
+import { etsyAccess, EtsyError, etsyErrorResponse, ownedListing, sealImageUrl } from "@/lib/etsy-server";
 import type { EtsyListingDetail } from "@/lib/etsy";
 
 // GET ?id=: one of the connected shop's listings with its title, description
-// and image ids (GRA-53). The image bytes come from listing-image.
+// and a token per photo (GRA-53). The image bytes come from listing-image.
 
 export async function GET(request: NextRequest) {
   const user = await authorizedUser(request);
@@ -23,7 +23,8 @@ export async function GET(request: NextRequest) {
       tags: listing.tags,
       materials: listing.materials,
       price: listing.price,
-      image_ids: listing.images.map((i) => i.listing_image_id),
+      // One sealed token per photo, in rank order, for listing-image.
+      image_tokens: listing.images.map((i) => sealImageUrl(user.id, i.url_fullxfull)),
     };
     return NextResponse.json(body);
   } catch (error) {

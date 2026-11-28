@@ -137,7 +137,8 @@ export interface EtsyListingDetail {
   materials: string[];
   /** Null when the listing has no single price. */
   price: number | null;
-  image_ids: number[];
+  /** One token per photo, in order, for fetchEtsyListingImage. Short-lived. */
+  image_tokens: string[];
 }
 
 export const fetchEtsyListings = (offset: number) =>
@@ -149,8 +150,8 @@ export const fetchEtsyListing = (id: number) =>
   call<EtsyListingDetail>(`/api/etsy/listing?id=${id}`);
 
 /** One image of a listing, as a File named for its position. */
-export async function fetchEtsyListingImage(listingId: number, imageId: number, index: number): Promise<File> {
-  const res = await fetch(`/api/etsy/listing-image?id=${listingId}&image=${imageId}`, {
+export async function fetchEtsyListingImage(listingId: number, token: string, index: number): Promise<File> {
+  const res = await fetch(`/api/etsy/listing-image?t=${encodeURIComponent(token)}`, {
     headers: await apiHeaders(),
   });
   if (!res.ok) {

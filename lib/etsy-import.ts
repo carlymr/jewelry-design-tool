@@ -45,9 +45,9 @@ export function identifyHint(title: string, description: string): string {
 export async function loadEtsySeed(listingId: number): Promise<EtsySeed> {
   const detail = await fetchEtsyListing(listingId);
   const photos = await Promise.all(
-    detail.image_ids
+    detail.image_tokens
       .slice(0, MAX_DESIGN_PHOTOS)
-      .map((imageId, i) => fetchEtsyListingImage(detail.listing_id, imageId, i))
+      .map((token, i) => fetchEtsyListingImage(detail.listing_id, token, i))
   );
   return {
     photos,
