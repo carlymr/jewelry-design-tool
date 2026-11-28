@@ -1060,15 +1060,10 @@ export default function DesignBoard({
     setMirror(false);
   };
 
-  const switchDesign = (id: string) => {
-    if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
-    if (id === "") {
-      newDesign(true);
-      return;
-    }
-    const design = designs.find((d) => d.id === id);
-    if (design) loadDesign(design);
-  };
+  // Each design has its own address, so switching is a move to that design's
+  // page. Unsaved edits to this one stay in its own draft and are there on
+  // return, so nothing needs discarding.
+  const switchDesign = (id: string) => router.push(id ? `/design/${id}` : "/design/new");
 
   // A design made from a photo (GRA-12) is saved already, so it opens as the
   // current design; the owner's unsaved changes to the old one are checked
@@ -1123,26 +1118,12 @@ export default function DesignBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const newDesign = (skipConfirm = false) => {
-    if (!skipConfirm && dirty && !confirm("Discard unsaved changes to the current design?"))
-      return;
-    setCurrentId(null);
-    setName("Untitled design");
-    setCustomTarget(null);
-    setBeads([]);
-    setDirty(false);
-    setSelection(null);
-    setInsertion(0);
-    history.reset();
-    setReplacingId(null);
-    setMirror(false);
-  };
-
   const saveDesign = async () => {
     setSaving(true);
     setError("");
     try {
       const fields = { name, target_length_mm: targetMm, beads };
+      const created = !currentId;
       let saved: Design;
       if (currentId) {
         saved = await updateDesign(currentId, fields);
@@ -1180,6 +1161,8 @@ export default function DesignBoard({
           `Saved, but the design's thumbnail couldn't be updated${e instanceof Error ? ` (${e.message})` : ""}.`
         );
       }
+      // A new design now has an address of its own, and with it a pricing tab.
+      if (created) router.replace(`/design/${saved.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save design");
     } finally {
@@ -1199,7 +1182,9 @@ export default function DesignBoard({
       } catch {
         // A stale pin slot is harmless.
       }
-      newDesign(true);
+      // This page's design is gone, so back to the list.
+      setDirty(false);
+      router.push("/");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to delete design");
     }

@@ -32,7 +32,7 @@ export default function EtsyCallbackPage() {
       return;
     }
     finishEtsyConnect(code, state)
-      .then(() => router.replace("/pricing"))
+      .then(() => router.replace("/"))
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't connect Etsy."));
   }, [router]);
 
@@ -41,8 +41,8 @@ export default function EtsyCallbackPage() {
       {error ? (
         <>
           <p className="text-red-700 mb-4">{error}</p>
-          <Link href="/pricing" className="text-purple-700 underline">
-            Back to Pricing &amp; Listing
+          <Link href="/" className="text-purple-700 underline">
+            Back to your designs
           </Link>
         </>
       ) : (

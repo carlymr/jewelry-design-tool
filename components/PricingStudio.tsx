@@ -125,6 +125,8 @@ function loadLocalSettings(key: string): Settings | null {
 
 interface Props {
   materials: Material[];
+  /** The design this page prices: the pricing tab of /design/[id]. */
+  designId: string;
 }
 
 /** Where the picker row's Etsy link goes: the public listing once the piece
@@ -168,12 +170,14 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-export default function PricingStudio({ materials }: Props) {
+export default function PricingStudio({ materials, designId }: Props) {
   // Settings and drafts are namespaced per account so nothing leaks between
   // sign-ins on a shared browser.
   const session = useSession();
   const settingsKey = `${SETTINGS_KEY}:${session?.user.id ?? "local"}`;
-  const draftKey = `${DRAFT_KEY}:${session?.user.id ?? "local"}`;
+  // One draft per design, so another design's unsaved pricing is never read
+  // or overwritten here.
+  const draftKey = `${DRAFT_KEY}:${session?.user.id ?? "local"}:${designId}`;
 
   const [designs, setDesigns] = useState<Design[]>([]);
   const [designsLoaded, setDesignsLoaded] = useState(false);
@@ -354,18 +358,16 @@ export default function PricingStudio({ materials }: Props) {
       .then((loaded) => {
         setDesigns(loaded);
         setDesignsLoaded(true);
+        const found = loaded.find((d) => d.id === designId);
+        if (!found) return; // rendered as "not in your list" below
+        applyDesign(found);
+        // An unsaved draft for this same design goes on top of the saved copy.
         const draft = draftRef.current;
-        const draftDesign = draft?.selectedId
-          ? loaded.find((d) => d.id === draft.selectedId)
-          : undefined;
-        if (draft && draftDesign) {
-          applyDesign(draftDesign);
+        if (draft && draft.selectedId === designId) {
           if (typeof draft.laborHours === "string") setLaborHours(draft.laborHours);
           if (Array.isArray(draft.extras)) setExtras(draft.extras);
           if (draft.listing !== undefined) setListing(draft.listing);
           setDirty(true);
-        } else if (loaded.length > 0) {
-          applyDesign(loaded[0]);
         }
       })
       .catch((e) =>
@@ -491,21 +493,6 @@ export default function PricingStudio({ materials }: Props) {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save the Etsy link");
     }
-  };
-
-  const switchDesign = async (id: string) => {
-    // Save the current design's pending edits first; only a failed save
-    // leaves anything to discard.
-    if (
-      dirty &&
-      !(await saveToDesign()) &&
-      !confirm(
-        `Couldn't save pricing/listing changes for "${design?.name ?? "this design"}". Discard them?`
-      )
-    )
-      return;
-    const next = designs.find((d) => d.id === id);
-    if (next) applyDesign(next);
   };
 
   // --- materials usage derived from the actual design ---
@@ -837,17 +824,14 @@ export default function PricingStudio({ materials }: Props) {
     />
   );
 
-  if (designsLoaded && designs.length === 0) {
+  if (designsLoaded && !design) {
     return (
       <div className="space-y-4">
         {/* Connecting doesn't depend on having a design. */}
         {etsyBar}
         <div className="text-center py-12 text-gray-500">
-          <p className="mb-2">No saved designs yet.</p>
-          <p className="text-sm">
-            Build and save a strand on the Design Board first — pricing works from
-            the actual beads in a design.
-          </p>
+          <p className="mb-2">That design isn&apos;t in your list.</p>
+          <p className="text-sm">It may have been deleted. Pick one from All designs.</p>
         </div>
       </div>
     );
@@ -857,22 +841,9 @@ export default function PricingStudio({ materials }: Props) {
     <div className="space-y-4">
       {etsyBar}
 
-      {/* Design picker */}
+      {/* The design this tab is for */}
       <div className="bg-gray-50 p-4 rounded-lg flex flex-wrap items-center gap-3">
-        <select
-          value={selectedId ?? ""}
-          onChange={(e) => switchDesign(e.target.value)}
-          // Switching saves first; don't race a save that's already running.
-          disabled={saving}
-          className="px-3 py-2 border border-gray-300 rounded-md text-sm bg-white"
-        >
-          {designs.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-              {d.status && d.status !== "design" ? ` · ${DESIGN_STATUS_LABELS[d.status]}` : ""}
-            </option>
-          ))}
-        </select>
+        <h1 className="text-lg font-semibold text-gray-900">{design?.name ?? "Loading…"}</h1>
         {design && (
           <span className="text-sm text-gray-600">
             {design.beads?.length ?? 0} beads · {targetIn.toFixed(2)}&quot; long
