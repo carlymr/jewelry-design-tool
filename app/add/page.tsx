@@ -17,38 +17,50 @@ import type { Material } from "@/lib/types";
  * generic catalog rows are not single stones, so they're left out. */
 const cabochonsNeedingFace = (materials: Material[]) =>
   materials.filter(
-    (m) => m.category === "Cabochons" && !m.face_path && !isLot(m) && !isGeneric(m)
+    (m) =>
+      m.category === "Cabochons" &&
+      m.quantity > 0 &&
+      !m.face_path &&
+      !isLot(m) &&
+      !isGeneric(m)
   );
 
 export default function AddPage() {
   const { materials, loading, loadError, refresh } = useMaterials();
   const needing = cabochonsNeedingFace(materials);
+  // An empty list only means "all done" when the list actually loaded.
+  const loaded = !loading && !loadError;
 
   return (
     <main className="max-w-xl mx-auto p-4 sm:p-6">
       <h1 className="text-2xl font-bold text-gray-900 mb-1">Add photos</h1>
       <p className="text-gray-600 text-sm mb-6">Take pictures of pieces and stones from your phone.</p>
 
-      {loadError && <p className="mb-4 text-sm text-red-700">{loadError}</p>}
+      {loadError && (
+        <div role="alert" className="mb-4 flex items-center justify-between gap-3 text-sm text-red-700">
+          <span>Couldn&apos;t load your materials. {loadError}</span>
+          <button type="button" onClick={refresh} className="shrink-0 underline">
+            Try again
+          </button>
+        </div>
+      )}
 
       <Link
-        href="/import"
+        href="/queue"
         className="flex w-full items-center justify-center gap-2 px-4 py-3 rounded-md bg-purple-700 text-white text-sm font-medium"
       >
-        <Plus className="w-4 h-4" /> New design from photos
+        <Plus className="w-4 h-4" /> Queue photos for a new design
       </Link>
 
       <section className="mt-8">
         <h2 className="font-semibold text-gray-900 mb-1">Cabochons without a face photo</h2>
-        {loading && <p className="text-sm text-gray-500">Loading…</p>}
-        {!loading && needing.length === 0 && (
-          <p className="text-sm text-gray-500">Every cabochon has a face photo.</p>
-        )}
-        {!loading && needing.length > 0 && (
-          <p className="text-sm text-gray-600 mb-3">
-            {needing.length} still need{needing.length === 1 ? "s" : ""} one.
-          </p>
-        )}
+        <p role="status" className="text-sm text-gray-600 mb-3">
+          {loading && "Loading…"}
+          {loaded && needing.length === 0 && "Every cabochon has a face photo."}
+          {loaded &&
+            needing.length > 0 &&
+            `${needing.length} still need${needing.length === 1 ? "s" : ""} one.`}
+        </p>
         <ul className="divide-y divide-gray-200 border border-gray-200 rounded-lg">
           {needing.map((m) => (
             <FaceRow key={m.id} material={m} onDone={refresh} />
@@ -71,7 +83,11 @@ function FaceRow({ material, onDone }: { material: Material; onDone: () => Promi
       await replaceMaterialFace(material, file);
       await onDone();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save the photo.");
+      setError(
+        `Couldn't save the photo. Check your connection and tap Photo to try again${
+          e instanceof Error && e.message ? ` (${e.message})` : ""
+        }.`
+      );
     } finally {
       setBusy(false);
     }
@@ -89,7 +105,7 @@ function FaceRow({ material, onDone }: { material: Material; onDone: () => Promi
         onClick={() => inputRef.current?.click()}
         disabled={busy}
         aria-label={`Photograph ${material.name}`}
-        className="flex items-center gap-1 px-3 py-2 border border-gray-300 rounded-md text-sm bg-white disabled:opacity-50"
+        className="flex min-h-11 items-center gap-1 px-4 py-3 border border-gray-300 rounded-md text-sm bg-white disabled:opacity-50"
       >
         <Camera className="w-4 h-4" /> {busy ? "Saving…" : "Photo"}
       </button>
