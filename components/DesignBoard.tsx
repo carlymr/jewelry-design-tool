@@ -1125,13 +1125,16 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
       try {
         const visuals = beads.map((b) => materialById.get(b.material_id)?.visual ?? null);
         const path = await saveDesignThumbnail(saved.id, saved.thumbnail_path, visuals);
+        setImportNotice("");
         if (path) {
           setDesigns((prev) =>
             prev.map((d) => (d.id === saved.id ? { ...d, thumbnail_path: path } : d))
           );
         }
-      } catch {
-        setImportNotice("Saved, but the design's thumbnail couldn't be updated.");
+      } catch (e) {
+        setImportNotice(
+          `Saved, but the design's thumbnail couldn't be updated${e instanceof Error ? ` (${e.message})` : ""}.`
+        );
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save design");

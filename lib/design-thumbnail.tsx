@@ -9,7 +9,8 @@ import { uploadOwnedPhoto } from "@/lib/photo-upload";
 // The design's thumbnail (GRA-56): a few beads of the strand, centred on the
 // first cabochon (or the middle when there is none), drawn in a straight row
 // with the board's own bead renderer. It's a picture for the design list, so
-// it's small and stones show their generated look (face photos aren't drawn).
+// it's small. Stones show their generated look: face photos and bezel settings
+// are not drawn, so a set stone looks like a bare cabochon here.
 
 /** Elements in the crop. Odd, so the anchor sits in the middle. */
 export const THUMB_ELEMENTS = 7;
@@ -41,18 +42,24 @@ function ThumbnailStrand({ visuals }: { visuals: (BeadVisual | null)[] }) {
   const total = x;
   const halfWidth = Math.max(0, ...visuals.map((v) => (v && !isPendant(v) ? v.width_mm / 2 : 0)));
   const drop = Math.max(0, ...visuals.map((v) => (v && isPendant(v) ? pendantGeometry(v).drop : 0)));
+  // A pendant's stone is centred on its slot and can be wider than the slot, so
+  // the picture also covers the widest stone's horizontal reach.
+  const reachX = (item: { v: BeadVisual | null; cx: number }) =>
+    item.v && isPendant(item.v) ? Math.max(item.v.length_mm, item.v.width_mm) / 2 : 0;
+  const left = Math.min(0, ...items.map((it) => it.cx - reachX(it)));
+  const right = Math.max(total, ...items.map((it) => it.cx + reachX(it)));
   const top = -(halfWidth + PAD_MM);
   const height = drop + PAD_MM - top;
-  const width = total + PAD_MM * 2;
+  const width = right - left + PAD_MM * 2;
 
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox={`${-PAD_MM} ${top} ${width} ${height}`}
+      viewBox={`${left - PAD_MM} ${top} ${width} ${height}`}
       width={width * PX_PER_MM}
       height={height * PX_PER_MM}
     >
-      <rect x={-PAD_MM} y={top} width={width} height={height} fill="#ffffff" />
+      <rect x={left - PAD_MM} y={top} width={width} height={height} fill="#ffffff" />
       <line x1={0} y1={0} x2={total} y2={0} stroke="#a8a29e" strokeWidth={0.6} />
       {items.map(({ v, i, cx }) => {
         if (!v) return null; // an unset element keeps its place, drawn as nothing
@@ -101,7 +108,11 @@ export async function renderDesignThumbnail(visuals: (BeadVisual | null)[]): Pro
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Couldn't draw the thumbnail.");
     ctx.drawImage(img, 0, 0);
-    return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    // A null blob means the browser couldn't encode the picture; that's a
+    // failure to report, not an empty strand.
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("Couldn't draw the thumbnail.");
+    return blob;
   } finally {
     URL.revokeObjectURL(svgUrl);
   }
@@ -116,7 +127,15 @@ export async function saveDesignThumbnail(
   visuals: (BeadVisual | null)[]
 ): Promise<string | null> {
   const blob = await renderDesignThumbnail(visuals);
-  if (!blob) return null;
+  if (!blob) {
+    // Nothing left to draw (an emptied strand): the old picture no longer
+    // matches the design, so the row stops pointing at it.
+    if (previousPath) {
+      await updateDesign(designId, { thumbnail_path: null });
+      await deleteDesignPhotos([previousPath]).catch(() => {});
+    }
+    return null;
+  }
   const file = new File([blob], "thumbnail.png", { type: "image/png" });
   const path = await uploadOwnedPhoto(DESIGN_PHOTOS_BUCKET, designId, file);
   try {
