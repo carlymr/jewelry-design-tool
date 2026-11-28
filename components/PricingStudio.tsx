@@ -37,6 +37,7 @@ import {
   uploadDesignPhoto,
 } from "@/lib/design-photos";
 import { resolveSetting } from "@/lib/bezel-fit";
+import { beadLengthMm, CABOCHON_ADVANCE_MM } from "@/lib/strand-spacing";
 import { faceUrlOf, useFaceUrls } from "@/lib/material-faces";
 import {
   loadPricingSettings,
@@ -55,7 +56,6 @@ import {
 } from "@/lib/types";
 
 const MM_PER_INCH = 25.4;
-const FALLBACK_BEAD_MM = 6;
 const SETTINGS_KEY = "pricing-settings";
 // Working-copy draft persisted to localStorage so a design switch, reload, or
 // tab close can't lose an unsaved (and paid-for) generated listing — same
@@ -531,9 +531,15 @@ export default function PricingStudio({ materials }: Props) {
 
   const strandIn = useMemo(() => {
     if (!design) return 0;
+    // The same measure as the design board: a pendant (or a stone in a
+    // setting) takes up only its bail's width on the string, since the stone
+    // hangs below it. Adding the stone's full height made this read long.
     const mm = (design.beads ?? []).reduce(
       (sum, b) =>
-        sum + (materialById.get(b.material_id)?.visual?.length_mm ?? FALLBACK_BEAD_MM),
+        sum +
+        (resolveSetting(b, materialById)
+          ? CABOCHON_ADVANCE_MM
+          : beadLengthMm(materialById.get(b.material_id))),
       0
     );
     return mm / MM_PER_INCH;
