@@ -26,6 +26,8 @@ import BeadFilters from "@/components/BeadFilters";
 import SearchField from "@/components/SearchField";
 import MaterialDetailModal from "@/components/MaterialDetail";
 import PieceImport from "@/components/PieceImport";
+import EtsyListingPicker from "@/components/EtsyListingPicker";
+import { fetchEtsyListing, fetchEtsyListingImage, type EtsyListingSummary } from "@/lib/etsy";
 import { useSession } from "@/components/AuthGate";
 import { apiHeaders } from "@/lib/auth";
 import { ensureGenericMaterial, updateMaterial } from "@/lib/materials";
@@ -238,6 +240,14 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importNotice, setImportNotice] = useState("");
+  // Starting a design from an existing Etsy listing (GRA-53): the picker, then
+  // the listing's photos and link handed to the photo import.
+  const [pickingEtsy, setPickingEtsy] = useState(false);
+  const [etsyImport, setEtsyImport] = useState<{
+    photos: File[];
+    description: string;
+    url: string;
+  } | null>(null);
   const [generating, setGenerating] = useState(false);
   // Which material's detail modal is open (id, so a post-save refresh flows
   // straight into the open modal instead of leaving it on a stale object).
@@ -1029,6 +1039,36 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
     setImporting(true);
   };
 
+  const openFromEtsy = () => {
+    if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
+    setImportNotice("");
+    setPickingEtsy(true);
+  };
+
+  // The listing's photos come through our server (Etsy's image URLs aren't
+  // ours to fetch from the browser); the title is the identify hint, since
+  // identify takes at most 300 characters and titles are short.
+  const importFromEtsy = async (listing: EtsyListingSummary) => {
+    setPickingEtsy(false);
+    setImportNotice("Loading the listing's photos…");
+    try {
+      const detail = await fetchEtsyListing(listing.listing_id);
+      // Identify takes 1–4 photos, so the first four of the listing are used.
+      const photos = await Promise.all(
+        detail.image_ids
+          .slice(0, 4)
+          .map((imageId, i) => fetchEtsyListingImage(detail.listing_id, imageId, i))
+      );
+      setEtsyImport({ photos, description: detail.title.slice(0, 300), url: detail.url });
+      setImportNotice("");
+      setImporting(true);
+    } catch (e) {
+      setImportNotice(
+        `Couldn't load that Etsy listing: ${e instanceof Error ? e.message : "unknown error"}`
+      );
+    }
+  };
+
   const handleImported = (design: Design, notice: string | null) => {
     setImporting(false);
     setDesigns((prev) => [design, ...prev.filter((d) => d.id !== design.id)]);
@@ -1400,6 +1440,13 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
           className="px-3 py-2 border border-gray-300 rounded-md text-sm bg-white hover:bg-gray-50"
         >
           From photo…
+        </button>
+        <button
+          type="button"
+          onClick={openFromEtsy}
+          className="px-3 py-2 border border-gray-300 rounded-md text-sm bg-white hover:bg-gray-50"
+        >
+          From Etsy…
         </button>
         <input
           type="text"
@@ -2308,12 +2355,26 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
         )}
       </div>
 
+      {pickingEtsy && (
+        <EtsyListingPicker
+          title="Create a design from an Etsy listing"
+          onClose={() => setPickingEtsy(false)}
+          onPick={importFromEtsy}
+        />
+      )}
+
       {importing && (
         <PieceImport
           materials={materials}
-          onClose={() => setImporting(false)}
+          onClose={() => {
+            setImporting(false);
+            setEtsyImport(null);
+          }}
           onImported={handleImported}
           onMaterialsChanged={onMaterialsChanged}
+          initialPhotos={etsyImport?.photos}
+          initialDescription={etsyImport?.description}
+          etsyListingUrl={etsyImport?.url}
         />
       )}
 

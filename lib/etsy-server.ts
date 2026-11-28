@@ -244,3 +244,43 @@ export function etsyErrorResponse(error: unknown): Response {
       : 500;
   return Response.json({ error: message }, { status });
 }
+
+// --- reading existing listings (GRA-53) ---
+
+export interface EtsyListingImage {
+  listing_image_id: number;
+  rank: number;
+  url_fullxfull: string;
+}
+
+export interface EtsyListing {
+  listing_id: number;
+  title: string;
+  description: string;
+  url: string;
+  images: EtsyListingImage[];
+}
+
+/** One of the connected shop's listings, with its images. Refuses a listing
+ * from another shop, so a pasted id can't read someone else's listing. */
+export async function ownedListing(
+  access: { accessToken: string; shopId: number },
+  listingId: number
+): Promise<EtsyListing> {
+  const auth = { accessToken: access.accessToken };
+  const [listing, images] = await Promise.all([
+    etsyFetch<{ listing_id: number; shop_id: number; title: string; description: string; url: string }>(
+      `/application/listings/${listingId}`,
+      auth
+    ),
+    etsyFetch<{ results: EtsyListingImage[] }>(`/application/listings/${listingId}/images`, auth),
+  ]);
+  if (listing.shop_id !== access.shopId) throw new EtsyError(404, "That listing isn't in your shop.");
+  return {
+    listing_id: listing.listing_id,
+    title: listing.title,
+    description: listing.description,
+    url: listing.url,
+    images: [...images.results].sort((a, b) => a.rank - b.rank),
+  };
+}

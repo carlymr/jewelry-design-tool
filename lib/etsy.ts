@@ -119,3 +119,41 @@ export const publishToEtsy = (req: EtsyPublishRequest) =>
     method: "POST",
     body: JSON.stringify(req),
   });
+
+// --- existing listings (GRA-53) ---
+
+export interface EtsyListingSummary {
+  listing_id: number;
+  title: string;
+  url: string;
+}
+
+export interface EtsyListingDetail {
+  listing_id: number;
+  title: string;
+  description: string;
+  url: string;
+  image_ids: number[];
+}
+
+export const fetchEtsyListings = (offset: number) =>
+  call<{ count: number; offset: number; results: EtsyListingSummary[] }>(
+    `/api/etsy/listings?offset=${offset}`
+  );
+
+export const fetchEtsyListing = (id: number) =>
+  call<EtsyListingDetail>(`/api/etsy/listing?id=${id}`);
+
+/** One image of a listing, as a File named for its position. */
+export async function fetchEtsyListingImage(listingId: number, imageId: number, index: number): Promise<File> {
+  const res = await fetch(`/api/etsy/listing-image?id=${listingId}&image=${imageId}`, {
+    headers: await apiHeaders(),
+  });
+  if (!res.ok) {
+    const json = await res.json().catch(() => ({}));
+    throw new EtsyApiError(json.error || `Request failed (${res.status})`, res.status);
+  }
+  const blob = await res.blob();
+  const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
+  return new File([blob], `etsy-${listingId}-${index + 1}.${ext}`, { type: blob.type || "image/jpeg" });
+}
