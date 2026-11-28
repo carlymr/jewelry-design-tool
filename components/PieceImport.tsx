@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import MaterialDetailModal from "@/components/MaterialDetail";
 import StrandPreview, { type PreviewElement } from "@/components/StrandPreview";
-import type { Design, DesignListing, Material } from "@/lib/types";
+import { MAX_DESIGN_PHOTOS, type Design, type DesignListing, type Material } from "@/lib/types";
 import { BEAD_SHAPES, COMPONENT_SHAPES, plainVisual, type BeadVisual } from "@/lib/bead-visual";
 import { GENERIC_CATALOG, isGeneric } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
@@ -417,7 +417,7 @@ export default function PieceImport({
                     accept="image/*"
                     multiple
                     onChange={(e) => {
-                      const picked = Array.from(e.target.files ?? []).slice(0, 4);
+                      const picked = Array.from(e.target.files ?? []).slice(0, MAX_DESIGN_PHOTOS);
                       setFiles(picked);
                       e.target.value = "";
                     }}

@@ -11,6 +11,7 @@ import {
   identifyQueueItem,
   listImportQueue,
   queueEtsyListing,
+  queueLabel,
   queueThumbnailUrls,
   removeImportQueueItem,
   type ImportQueueItem,
@@ -25,10 +26,6 @@ import { DESIGN_STATUS_LABELS, type Design, type DesignStatus } from "@/lib/type
 const SECTIONS: DesignStatus[] = ["design", "construction", "finished", "listed", "sold"];
 /** Picture URLs are signed for an hour; refresh them before they lapse. */
 const PICTURE_REFRESH_MS = 50 * 60 * 1000;
-
-/** What a queued set is called: its Etsy listing's title, or the owner's note. */
-const queueLabel = (item: ImportQueueItem) =>
-  item.etsy?.name || item.description || "No description";
 
 export default function DesignList() {
   const [designs, setDesigns] = useState<Design[] | null>(null);
@@ -65,14 +62,23 @@ export default function DesignList() {
   const { materials, loading: materialsLoading } = useMaterials();
   const [identifying, setIdentifying] = useState<string | null>(null);
   const failedIds = useRef(new Set<string>());
+  // Sets identified during this visit. Reloads can land out of order (bulk
+  // queueing reloads too), and a stale one must not send a set through again.
+  const identifiedIds = useRef(new Set<string>());
   const [queueNotice, setQueueNotice] = useState("");
   useEffect(() => {
     if (!queue || materialsLoading || identifying) return;
-    const next = queue.find((i) => !i.identified_at && !failedIds.current.has(i.id));
+    const next = queue.find(
+      (i) =>
+        !i.identified_at && !failedIds.current.has(i.id) && !identifiedIds.current.has(i.id)
+    );
     if (!next) return;
     setIdentifying(next.id);
     identifyQueueItem(next, materials)
-      .then(() => load())
+      .then(() => {
+        identifiedIds.current.add(next.id);
+        return load();
+      })
       .catch((e) => {
         failedIds.current.add(next.id);
         setQueueNotice(

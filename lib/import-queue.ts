@@ -34,6 +34,10 @@ export interface ImportQueueItem {
   etsy: EtsyOrigin | null;
 }
 
+/** What a queued set is called: its Etsy listing's title, or the owner's note. */
+export const queueLabel = (item: ImportQueueItem) =>
+  item.etsy?.name || item.description || "No description";
+
 const QUEUE_COLUMNS =
   "id, description, photo_paths, created_at, identification, identified_at, etsy";
 
