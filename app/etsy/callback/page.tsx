@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { finishEtsyConnect } from "@/lib/etsy";
+import { ETSY_RETURN_KEY, finishEtsyConnect } from "@/lib/etsy";
 
 // Where Etsy sends the browser after the seller approves the app (GRA-37).
 // This page is behind AuthGate, so it has the session the bare redirect
@@ -32,7 +32,19 @@ export default function EtsyCallbackPage() {
       return;
     }
     finishEtsyConnect(code, state)
-      .then(() => router.replace("/"))
+      .then(() => {
+        // Back to the design the connection was started from, when known. Only
+        // an address inside the app is followed.
+        let back = "/";
+        try {
+          const saved = sessionStorage.getItem(ETSY_RETURN_KEY);
+          sessionStorage.removeItem(ETSY_RETURN_KEY);
+          if (saved && /^\/design\/[\w-]+\/pricing$/.test(saved)) back = saved;
+        } catch {
+          // Storage unavailable: the design list is a fine place to land.
+        }
+        router.replace(back);
+      })
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't connect Etsy."));
   }, [router]);
 

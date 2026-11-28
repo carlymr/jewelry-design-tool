@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import GenericBadge from "@/components/GenericBadge";
 import { isGeneric } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
@@ -58,11 +59,11 @@ import {
 
 const MM_PER_INCH = 25.4;
 /** How far the laid-out strand may be from the target length before the
- * pricing page points it out. */
+ * pricing tab points it out. */
 const LENGTH_LEEWAY_IN = 1;
 const SETTINGS_KEY = "pricing-settings";
-// Working-copy draft persisted to localStorage so a design switch, reload, or
-// tab close can't lose an unsaved (and paid-for) generated listing — same
+// Working-copy draft persisted to localStorage so leaving the tab, a reload, or
+// a closed window can't lose an unsaved (and paid-for) generated listing — same
 // safety net as the design board's strand draft.
 const DRAFT_KEY = "pricing-draft";
 // Pricing inputs and the listing autosave to the design this long after the
@@ -318,6 +319,15 @@ export default function PricingStudio({ materials, designId }: Props) {
     try {
       const raw = localStorage.getItem(draftKey);
       if (raw) draftRef.current = JSON.parse(raw);
+      // Before drafts were kept per design there was one for the whole page.
+      // If it belongs to this design it's adopted; either way it's removed.
+      const oldKey = `${DRAFT_KEY}:${session?.user.id ?? "local"}`;
+      const old = localStorage.getItem(oldKey);
+      if (old) {
+        const parsed = JSON.parse(old) as PricingDraft;
+        if (!draftRef.current && parsed?.selectedId === designId) draftRef.current = parsed;
+        localStorage.removeItem(oldKey);
+      }
     } catch {
       // A corrupt draft shouldn't break the page.
     }
@@ -328,7 +338,9 @@ export default function PricingStudio({ materials, designId }: Props) {
   useEffect(() => {
     try {
       if (!dirty) {
-        localStorage.removeItem(draftKey);
+        // Not before the design has loaded: until then the stored draft is the
+        // only copy, and leaving the tab early would lose it.
+        if (designsLoaded) localStorage.removeItem(draftKey);
       } else {
         localStorage.setItem(
           draftKey,
@@ -338,7 +350,7 @@ export default function PricingStudio({ materials, designId }: Props) {
     } catch {
       // Quota/private-mode failures just lose the safety net, nothing else.
     }
-  }, [dirty, selectedId, laborHours, extras, listing, draftKey]);
+  }, [dirty, designsLoaded, selectedId, laborHours, extras, listing, draftKey]);
 
   const applyDesign = (design: Design) => {
     setSelectedId(design.id);
@@ -792,8 +804,14 @@ export default function PricingStudio({ materials, designId }: Props) {
       // older write can't land last. The localStorage draft is the backstop.
       if (dirtyRef.current && workingRef.current.selectedId) {
         const snap = workingRef.current;
+        const stored = JSON.stringify(snap);
         (inflightRef.current ?? Promise.resolve(true))
           .then(() => writeWorking(snap))
+          .then(() => {
+            // Saved, so the draft has done its job. It's removed only if it's
+            // still this exact copy: the owner may already be back and editing.
+            if (localStorage.getItem(draftKey) === stored) localStorage.removeItem(draftKey);
+          })
           .catch(() => {});
       }
     },
@@ -831,7 +849,13 @@ export default function PricingStudio({ materials, designId }: Props) {
         {etsyBar}
         <div className="text-center py-12 text-gray-500">
           <p className="mb-2">That design isn&apos;t in your list.</p>
-          <p className="text-sm">It may have been deleted. Pick one from All designs.</p>
+          <p className="text-sm">
+            It may have been deleted. Pick one from{" "}
+            <Link href="/" className="text-purple-700 underline">
+              All designs
+            </Link>
+            .
+          </p>
         </div>
       </div>
     );
@@ -1467,7 +1491,7 @@ export default function PricingStudio({ materials, designId }: Props) {
             )}
             {beadUsage.length === 0 && extras.length === 0 && (
               <p className="text-sm text-gray-500 mb-3">
-                This design has no beads yet — add some on the Design Board.
+                This design has no beads yet — add some on the Board tab.
               </p>
             )}
             <div className="space-y-2">

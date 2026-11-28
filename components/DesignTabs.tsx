@@ -14,7 +14,7 @@ interface Props {
 }
 
 const tabClass = (on: boolean) =>
-  `inline-flex min-h-11 items-center border-b-2 px-3 text-sm ${
+  `inline-flex min-h-11 items-center border-b-2 px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 ${
     on
       ? "border-purple-600 font-medium text-purple-700"
       : "border-transparent text-gray-600 hover:text-gray-900"
@@ -48,7 +48,6 @@ export default function DesignTabs({ designId, active }: Props) {
         ) : (
           <span
             aria-disabled="true"
-            title="Save the design first"
             className="inline-flex min-h-11 items-center border-b-2 border-transparent px-3 text-sm text-gray-400"
           >
             Pricing &amp; listing (save first)

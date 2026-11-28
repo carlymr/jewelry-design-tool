@@ -1060,21 +1060,17 @@ export default function DesignBoard({
     setMirror(false);
   };
 
-  // Each design has its own address, so switching is a move to that design's
-  // page. Unsaved edits to this one stay in its own draft and are there on
-  // return, so nothing needs discarding.
-  const switchDesign = (id: string) => router.push(id ? `/design/${id}` : "/design/new");
 
   // A design made from a photo (GRA-12) is saved already, so it opens as the
   // current design; the owner's unsaved changes to the old one are checked
   // before the dialog opens, not after the import has been created.
+  // Unsaved edits stay in this design's draft and are back on return, so
+  // starting an import asks nothing.
   const openImport = () => {
-    if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
     router.push("/import");
   };
 
   const openFromQueue = () => {
-    if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
     setImportNotice("");
     setPickingQueue(true);
   };
@@ -1087,7 +1083,6 @@ export default function DesignBoard({
   };
 
   const openFromEtsy = () => {
-    if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
     setImportNotice("");
     setPickingEtsy(true);
   };
@@ -1142,6 +1137,11 @@ export default function DesignBoard({
         setCurrentId(saved.id);
       }
       setDirty(false);
+      // A new design now has an address of its own, and with it a pricing tab.
+      // The move happens before the picture is made: the picture takes a
+      // moment, and an edit made while still on /design/new would be lost when
+      // the board reloads at the new address. The picture finishes behind it.
+      if (created) router.replace(`/design/${saved.id}`);
       // The list's picture (GRA-56). Written after the save, so a failed
       // picture never loses the design; the owner is told, and the design stays.
       try {
@@ -1161,8 +1161,6 @@ export default function DesignBoard({
           `Saved, but the design's thumbnail couldn't be updated${e instanceof Error ? ` (${e.message})` : ""}.`
         );
       }
-      // A new design now has an address of its own, and with it a pricing tab.
-      if (created) router.replace(`/design/${saved.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save design");
     } finally {
@@ -1181,6 +1179,12 @@ export default function DesignBoard({
         localStorage.removeItem(pinsKey);
       } catch {
         // A stale pin slot is harmless.
+      }
+      // Its unsaved pricing draft goes with it (PricingStudio's per-design key).
+      try {
+        localStorage.removeItem(`pricing-draft:${session?.user.id ?? "local"}:${currentId}`);
+      } catch {
+        // A stale draft for a deleted design is never read.
       }
       // This page's design is gone, so back to the list.
       setDirty(false);
@@ -1473,18 +1477,6 @@ export default function DesignBoard({
     >
       {/* Design toolbar */}
       <div className="bg-gray-50 p-4 rounded-lg flex flex-wrap items-center gap-3">
-        <select
-          value={currentId ?? ""}
-          onChange={(e) => switchDesign(e.target.value)}
-          className="px-3 py-2 border border-gray-300 rounded-md text-sm bg-white"
-        >
-          <option value="">+ New design</option>
-          {designs.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
-        </select>
         <button
           type="button"
           onClick={openImport}
@@ -1515,6 +1507,7 @@ export default function DesignBoard({
           }}
           className="px-3 py-2 border border-gray-300 rounded-md text-sm flex-1 min-w-40"
           placeholder="Design name"
+          aria-label="Design name"
         />
         <label className="text-sm text-gray-600 flex items-center gap-2">
           Target
