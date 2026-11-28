@@ -1,14 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { listDesigns } from "@/lib/designs";
 import { designPhotoUrls } from "@/lib/design-photos";
-import { listImportQueue, queueThumbnailUrls, type ImportQueueItem } from "@/lib/import-queue";
+import {
+  identifyQueueItem,
+  listImportQueue,
+  queueThumbnailUrls,
+  removeImportQueueItem,
+  type ImportQueueItem,
+} from "@/lib/import-queue";
+import { useMaterials } from "@/lib/useMaterials";
 import { DESIGN_STATUS_LABELS, type Design, type DesignStatus } from "@/lib/types";
 
-// The home page (GRA-55): what's waiting for review from the phone, then the
+// The home page (GRA-55): the phone's queued sets to review (GRA-54), then the
 // designs grouped by where they are. Archived designs wait behind a toggle.
 
 /** The sections, in the order a piece moves through them. */
@@ -38,6 +45,40 @@ export default function DesignList() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Identify queued sets while this page is open (GRA-54): one at a time, so
+  // each review opens with its matches already in place. A set that fails isn't
+  // retried until the page is reloaded.
+  const { materials, loading: materialsLoading } = useMaterials();
+  const [identifying, setIdentifying] = useState<string | null>(null);
+  const failedIds = useRef(new Set<string>());
+  const [queueNotice, setQueueNotice] = useState("");
+  useEffect(() => {
+    if (!queue || materialsLoading || identifying) return;
+    const next = queue.find((i) => !i.identified_at && !failedIds.current.has(i.id));
+    if (!next) return;
+    setIdentifying(next.id);
+    identifyQueueItem(next, materials)
+      .then(() => load())
+      .catch((e) => {
+        failedIds.current.add(next.id);
+        setQueueNotice(
+          `Couldn't identify a queued set: ${e instanceof Error ? e.message : "unknown error"}. It will be tried again when you reload.`
+        );
+      })
+      .finally(() => setIdentifying(null));
+  }, [queue, materials, materialsLoading, identifying, load]);
+
+  const discard = async (item: ImportQueueItem) => {
+    if (!confirm("Discard these queued photos?")) return;
+    setQueueNotice("");
+    try {
+      await removeImportQueueItem(item);
+      setQueue((prev) => prev?.filter((i) => i.id !== item.id) ?? null);
+    } catch {
+      setQueueNotice("Couldn't discard. Check your connection and try again.");
+    }
+  };
 
   // Pictures for the To review rows; signed like the designs' pictures.
   const queueKey = (queue ?? []).map((i) => i.id).join("|");
@@ -105,8 +146,8 @@ export default function DesignList() {
             <Link href="/design/new" className="min-h-11 px-3 py-3 text-purple-700 underline">
               New design
             </Link>
-            <Link href="/queue" className="min-h-11 px-3 py-3 text-purple-700 underline">
-              Queue photos
+            <Link href="/add" className="min-h-11 px-3 py-3 text-purple-700 underline">
+              Add photos
             </Link>
           </div>
         </div>
@@ -117,12 +158,17 @@ export default function DesignList() {
           {queue.length > 0 && (
             <section className="mb-8">
               <h2 className="font-semibold text-gray-900">To review ({queue.length})</h2>
+              {queueNotice && (
+                <p role="alert" className="mt-2 text-sm text-red-700">
+                  {queueNotice}
+                </p>
+              )}
               <ul className="mt-2 divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white">
                 {queue.map((item) => (
-                  <li key={item.id}>
+                  <li key={item.id} className="flex items-center">
                     <Link
                       href={`/import?queue=${item.id}`}
-                      className="flex min-h-11 items-center justify-between gap-3 p-3 hover:bg-purple-50"
+                      className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-3 p-3 hover:bg-purple-50"
                     >
                       {queueThumbs[item.id] ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -138,9 +184,22 @@ export default function DesignList() {
                         {item.description || "No description"}
                       </span>
                       <span className="shrink-0 text-xs text-gray-600">
-                        {item.identified_at ? "Ready to review" : "Waiting to identify"}
+                        {item.identified_at
+                          ? "Ready to review"
+                          : identifying === item.id
+                            ? "Identifying…"
+                            : "Waiting to identify"}
                       </span>
                     </Link>
+                    <button
+                      type="button"
+                      onClick={() => discard(item)}
+                      aria-label={`Discard ${item.description || "queued item"}, ${item.photo_paths.length} photos`}
+                      title="Discard"
+                      className="flex min-h-11 items-center px-3 text-gray-400 hover:text-red-700"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </li>
                 ))}
               </ul>

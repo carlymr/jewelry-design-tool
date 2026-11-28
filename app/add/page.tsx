@@ -1,17 +1,17 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Link from "next/link";
-import { Camera, Gem, Plus } from "lucide-react";
+import { Camera, Gem } from "lucide-react";
+import QueueForm from "@/components/QueueForm";
 import { useMaterials } from "@/lib/useMaterials";
 import { replaceMaterialFace } from "@/lib/materials";
 import { isGeneric } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
 import type { Material } from "@/lib/types";
 
-// The phone page for adding pictures (GRA-57): start a new design from
-// photos, and photograph the cabochons that don't have a face photo yet.
-// Nothing here is identified or reviewed; that happens on /import.
+// The phone page for adding pictures (GRA-57): queue photos for a new design,
+// and photograph the cabochons that don't have a face photo yet. Nothing here
+// is identified or reviewed; the design list identifies and reviews queued sets.
 
 /** Cabochons the owner has in stock that still need a face photo. Lots and
  * generic catalog rows are not single stones, so they're left out. */
@@ -45,12 +45,10 @@ export default function AddPage() {
         </div>
       )}
 
-      <Link
-        href="/queue"
-        className="flex w-full items-center justify-center gap-2 px-4 py-3 rounded-md bg-purple-700 text-white text-sm font-medium"
-      >
-        <Plus className="w-4 h-4" /> Queue photos for a new design
-      </Link>
+      <section>
+        <h2 className="font-semibold text-gray-900 mb-2">New design from photos</h2>
+        <QueueForm />
+      </section>
 
       <section className="mt-8">
         <h2 className="font-semibold text-gray-900 mb-1">Cabochons without a face photo</h2>
