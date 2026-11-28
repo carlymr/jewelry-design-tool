@@ -8,7 +8,12 @@ import { BEAD_SHAPES, COMPONENT_SHAPES, plainVisual, type BeadVisual } from "@/l
 import { GENERIC_CATALOG, isGeneric } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
 import { namingIssue } from "@/lib/naming";
-import { genericsForIdentify, inventoryForIdentify, lotsForIdentify } from "@/lib/identify";
+import {
+  genericsForIdentify,
+  IDENTIFY_MAX_PHOTOS,
+  inventoryForIdentify,
+  lotsForIdentify,
+} from "@/lib/identify";
 import { updateDesign } from "@/lib/designs";
 import { removeImportQueueItem, type ImportQueueItem } from "@/lib/import-queue";
 import {
@@ -145,7 +150,8 @@ export default function PieceImport({
     setError("");
     try {
       const result = await identifyPhotos(
-        files,
+        // Identify takes a few photos; any beyond that are kept for the listing.
+        files.slice(0, IDENTIFY_MAX_PHOTOS),
         description.trim() || null,
         inventoryForIdentify(materials),
         lotsForIdentify(materials),

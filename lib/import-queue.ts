@@ -3,6 +3,7 @@ import { DESIGN_PHOTOS_BUCKET, deleteDesignPhotos, designPhotoUrls } from "./des
 import { uploadOwnedPhoto } from "./photo-upload";
 import {
   genericsForIdentify,
+  IDENTIFY_MAX_PHOTOS,
   inventoryForIdentify,
   lotsForIdentify,
   type IdentifyResult,
@@ -15,8 +16,9 @@ import type { Material } from "./types";
 // photos sit under {user_id}/queue/{id}/ in design-photos. Adding never
 // identifies anything, so the phone needs no AI call and no review.
 
-/** The most photos one queue item holds: identify takes four in one call. */
-export const MAX_QUEUE_PHOTOS = 4;
+/** The most photos one queue item holds. More than identify takes, so the
+ * extra photos are kept for listing, and identify is sent the first few. */
+export const MAX_QUEUE_PHOTOS = 5;
 
 export interface ImportQueueItem {
   id: string;
@@ -113,7 +115,9 @@ export async function identifyQueueItem(
   item: ImportQueueItem,
   materials: Material[]
 ): Promise<IdentifyResult> {
-  const files = await loadImportQueuePhotos(item);
+  // Identify takes at most IDENTIFY_MAX_PHOTOS in one call; the first ones are
+  // the ones that matter (the full strand comes first), and the rest are kept.
+  const files = (await loadImportQueuePhotos(item)).slice(0, IDENTIFY_MAX_PHOTOS);
   const result = await identifyPhotos(
     files,
     item.description,
