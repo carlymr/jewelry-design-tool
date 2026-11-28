@@ -33,7 +33,8 @@ const BodySchema = z
     description: z.string().min(1).max(20000).optional(),
     tags: z.array(z.string().max(200)).max(50).optional(),
     materials: z.array(z.string().max(200)).max(50).optional(),
-    price: z.number().positive().optional(),
+    // Bounded: this goes to a live listing, and Etsy's floor is $0.20.
+    price: z.number().min(0.2).max(50000).optional(),
   })
   .refine(
     (b) => [b.title, b.description, b.tags, b.materials, b.price].some((v) => v !== undefined),
@@ -81,12 +82,19 @@ export async function POST(request: NextRequest) {
 
     const result: EtsyUpdateResult = { updated: [], price_note: null };
 
+    // A value that cleans to nothing would blank the field on the live listing
+    // (or be refused), so it's rejected here, before anything is sent. Clearing
+    // a field isn't something this route does.
     const form = new URLSearchParams();
-    if (body.title !== undefined) form.set("title", cleanTitle(body.title));
-    if (body.description !== undefined) form.set("description", body.description);
-    if (body.tags !== undefined) form.set("tags", cleanList(body.tags, ...TAG_RULES).join(","));
+    const setNonEmpty = (field: string, value: string) => {
+      if (!value) throw new EtsyError(400, `The ${field} would be empty after Etsy's text rules.`);
+      form.set(field, value);
+    };
+    if (body.title !== undefined) setNonEmpty("title", cleanTitle(body.title));
+    if (body.description !== undefined) setNonEmpty("description", body.description.trim());
+    if (body.tags !== undefined) setNonEmpty("tags", cleanList(body.tags, ...TAG_RULES).join(","));
     if (body.materials !== undefined) {
-      form.set("materials", cleanList(body.materials, ...MATERIAL_RULES).join(","));
+      setNonEmpty("materials", cleanList(body.materials, ...MATERIAL_RULES).join(","));
     }
     if ([...form.keys()].length > 0) {
       await etsyFetch(`/application/shops/${shopId}/listings/${body.listing_id}`, {
@@ -102,6 +110,8 @@ export async function POST(request: NextRequest) {
       // The text is already saved by now, so a price problem is reported, not
       // thrown: the owner needs to know which half went through.
       try {
+        // Stock is read and written back with nothing awaited in between, to
+        // keep the window for a sale landing mid-update as short as possible.
         const inventory = await etsyFetch<Inventory>(
           `/application/listings/${body.listing_id}/inventory`,
           { accessToken }
@@ -123,7 +133,8 @@ export async function POST(request: NextRequest) {
                   property_values: (product.property_values ?? []).map((p) => ({
                     property_id: p.property_id,
                     property_name: p.property_name,
-                    scale_id: p.scale_id ?? null,
+                    // Left out when there's no scale, not sent as null.
+                    ...(p.scale_id != null ? { scale_id: p.scale_id } : {}),
                     value_ids: p.value_ids ?? [],
                     values: p.values ?? [],
                   })),
@@ -148,9 +159,11 @@ export async function POST(request: NextRequest) {
           result.updated.push("price");
         }
       } catch (e) {
+        // Etsy's own reason is useful to the owner; anything else stays in the log.
+        if (!(e instanceof EtsyError)) console.error("Etsy price update failed", e);
         result.price_note = `The price wasn't changed: ${
-          e instanceof Error ? e.message : "Etsy refused the update"
-        }.`;
+          e instanceof EtsyError ? e.message : "the update didn't go through"
+        }. Set it on Etsy, or try again.`;
       }
     }
 

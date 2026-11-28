@@ -1296,7 +1296,12 @@ export default function PricingStudio({ materials }: Props) {
               {/* A linked design updates its live listing (GRA-59); the
                   panel renders nothing when the link has no listing id. */}
               {design && etsyShop?.connected && listing && (
-                <EtsyUpdate design={design} listing={listing} />
+                <EtsyUpdate
+                  design={design}
+                  listing={listing}
+                  // Etsy only gets text the design already holds.
+                  unsaved={dirty || saving || saveFailed}
+                />
               )}
               {design && settingsLoaded && etsyShop?.connected && (
                 <EtsyPublish
