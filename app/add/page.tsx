@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, Gem } from "lucide-react";
 import BeadSwatch from "@/components/BeadSwatch";
 import QueueForm from "@/components/QueueForm";
-import { formatSizeMm } from "@/lib/bead-visual";
+import { CAB_OUTLINE_LABELS, formatSizeMm } from "@/lib/bead-visual";
 import { useMaterials } from "@/lib/useMaterials";
 import { replaceMaterialFace } from "@/lib/materials";
 import { isGeneric } from "@/lib/generic-catalog";
@@ -104,22 +104,31 @@ function FaceRow({
   const visual = material.visual;
   const size = formatSizeMm(visual);
   // A missing outline means the shape isn't known, so nothing is claimed.
-  const shape = visual?.outline ?? null;
+  const shape = visual?.outline ? CAB_OUTLINE_LABELS[visual.outline] : null;
   const seller = order?.seller || material.supplier || null;
   const variation = material.source?.variation ?? null;
 
   // The receipt link is signed for a few minutes, so it's made on tap. The tab
   // is opened first: phones block a tab opened after waiting.
+  const [opening, setOpening] = useState(false);
   const openReceipt = async () => {
-    if (!order?.receipt_path) return;
+    if (!order?.receipt_path || opening) return;
+    setError("");
     const tab = window.open("", "_blank");
+    if (!tab) {
+      // Leaving this page for the receipt would lose the owner's place.
+      setError("Your browser blocked the new tab. Allow pop-ups for this site, then tap Receipt again.");
+      return;
+    }
+    setOpening(true);
     try {
       const url = await receiptUrl(order.receipt_path, material.source?.page);
-      if (tab) tab.location.href = url;
-      else window.location.href = url;
-    } catch (e) {
-      tab?.close();
-      setError(`Couldn't open the receipt${e instanceof Error ? ` (${e.message})` : ""}.`);
+      tab.location.href = url;
+    } catch {
+      tab.close();
+      setError("Couldn't open the receipt. Check your connection and tap Receipt to try again.");
+    } finally {
+      setOpening(false);
     }
   };
 
@@ -154,14 +163,25 @@ function FaceRow({
         {(size || shape) && (
           <p className="text-xs text-gray-700">{[size, shape].filter(Boolean).join(" · ")}</p>
         )}
-        {variation && <p className="text-xs text-gray-600 break-words">{variation}</p>}
+        {variation && (
+          <p className="text-xs text-gray-700 break-words">
+            <span className="text-gray-500">Listing: </span>
+            {variation}
+          </p>
+        )}
         {(seller || order?.receipt_path) && (
           <p className="text-xs text-gray-600">
             {seller}
             {seller && order?.receipt_path && " · "}
             {order?.receipt_path && (
-              <button type="button" onClick={openReceipt} className="py-1 text-purple-700 underline">
-                Receipt
+              <button
+                type="button"
+                onClick={openReceipt}
+                disabled={opening}
+                aria-label={`Open the receipt for ${material.name} in a new tab`}
+                className="inline-flex min-h-11 items-center px-1 text-purple-700 underline disabled:opacity-50"
+              >
+                {opening ? "Opening…" : "Receipt"}
               </button>
             )}
           </p>
