@@ -146,6 +146,8 @@ export interface Design {
   /** Photos of the finished piece in the design-photos bucket, primary first
    * (GRA-38). They ground listing generation and are kept for the listing. */
   photo_paths: string[];
+  /** A small picture of the strand, written on each Save (GRA-56, migration 0021). */
+  thumbnail_path: string | null;
   status: DesignStatus;
   etsy_listing_url: string | null;
   /** Owner; null only on legacy rows created before auth (see migration 0005). */
@@ -220,9 +222,11 @@ export type NewDesign = Omit<
   | "listing"
   | "user_id"
   | "photo_paths"
+  | "thumbnail_path"
   | "status"
   | "etsy_listing_url"
 > & {
+  thumbnail_path?: string | null;
   pricing?: DesignPricing | null;
   listing?: DesignListing | null;
   photo_paths?: string[];
