@@ -1053,10 +1053,12 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
     setImportNotice("Loading the listing's photos…");
     try {
       const detail = await fetchEtsyListing(listing.listing_id);
-      const photos: File[] = [];
-      for (const [i, imageId] of detail.image_ids.entries()) {
-        photos.push(await fetchEtsyListingImage(detail.listing_id, imageId, i));
-      }
+      // Identify takes 1–4 photos, so the first four of the listing are used.
+      const photos = await Promise.all(
+        detail.image_ids
+          .slice(0, 4)
+          .map((imageId, i) => fetchEtsyListingImage(detail.listing_id, imageId, i))
+      );
       setEtsyImport({ photos, description: detail.title.slice(0, 300), url: detail.url });
       setImportNotice("");
       setImporting(true);

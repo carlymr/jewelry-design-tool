@@ -48,6 +48,11 @@ export default function EtsyListingPicker({ title, onPick, onClose }: Props) {
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      // Keys stay inside the picker so the design board's shortcuts don't fire.
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") onClose();
+      }}
     >
       <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-lg bg-white rounded-lg shadow-xl flex flex-col max-h-[80vh]">
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
