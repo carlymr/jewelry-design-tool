@@ -56,6 +56,9 @@ import {
 } from "@/lib/types";
 
 const MM_PER_INCH = 25.4;
+/** How far the laid-out strand may be from the target length before the
+ * pricing page points it out. */
+const LENGTH_LEEWAY_IN = 1;
 const SETTINGS_KEY = "pricing-settings";
 // Working-copy draft persisted to localStorage so a design switch, reload, or
 // tab close can't lose an unsaved (and paid-for) generated listing — same
@@ -545,6 +548,11 @@ export default function PricingStudio({ materials }: Props) {
     return mm / MM_PER_INCH;
   }, [design, materialById]);
 
+  // The design's stated length, and how far the laid-out strand is from it.
+  // Measurements aren't exact, so only a gap past the leeway is worth a warning.
+  const targetIn = design ? Number(design.target_length_mm) / MM_PER_INCH : 0;
+  const lengthGapIn = targetIn > 0 && strandIn > 0 ? Math.abs(strandIn - targetIn) : 0;
+
   // --- cost math (same model as the original artifact tool) ---
   const costs = useMemo(() => {
     const beadsCost = beadUsage.reduce((sum, u) => sum + u.cost, 0);
@@ -669,7 +677,9 @@ export default function PricingStudio({ materials }: Props) {
           materials: usedMaterials,
           price: costs.sellingPrice,
           labor_hours: parseFloat(laborHours) || undefined,
-          length_in: strandIn > 0 ? strandIn : undefined,
+          // The listing states the design's target length: the piece's real
+          // length. What's laid out on the board runs short of it (no clasp).
+          length_in: targetIn > 0 ? targetIn : undefined,
           style_guidelines: settings.style_guidelines || undefined,
           title_template: settings.title_template || undefined,
           description_template: settings.description_template || undefined,
@@ -864,7 +874,14 @@ export default function PricingStudio({ materials }: Props) {
         </select>
         {design && (
           <span className="text-sm text-gray-600">
-            {design.beads?.length ?? 0} beads · {strandIn.toFixed(2)}&quot;
+            {design.beads?.length ?? 0} beads · {targetIn.toFixed(2)}&quot; long
+          </span>
+        )}
+        {design && lengthGapIn > LENGTH_LEEWAY_IN && (
+          <span role="status" className="w-full text-sm text-amber-800">
+            The strand on the board measures {strandIn.toFixed(2)}&quot;, {lengthGapIn.toFixed(1)}
+            &quot; {strandIn > targetIn ? "over" : "under"} the {targetIn.toFixed(2)}&quot; target.
+            The listing uses the target, so check which is right.
           </span>
         )}
         {design && (
