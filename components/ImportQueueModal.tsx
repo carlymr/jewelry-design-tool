@@ -32,8 +32,8 @@ export default function ImportQueueModal({ onPick, onClose }: Props) {
     try {
       await removeImportQueueItem(item);
       setItems((prev) => prev?.filter((i) => i.id !== item.id) ?? null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't discard the item.");
+    } catch {
+      setError("Couldn't discard. Check your connection and try again.");
     }
   };
 
@@ -89,7 +89,7 @@ export default function ImportQueueModal({ onPick, onClose }: Props) {
                   type="button"
                   onClick={() => discard(item)}
                   className="p-2 mr-2 text-gray-400 hover:text-red-700"
-                  aria-label="Discard queued photos"
+                  aria-label={`Discard ${item.description || "queued item"}, ${item.photo_paths.length} photos`}
                   title="Discard"
                 >
                   <Trash2 className="w-4 h-4" />

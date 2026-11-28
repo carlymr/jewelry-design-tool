@@ -307,10 +307,12 @@ export default function PieceImport({
         try {
           await removeImportQueueItem(queueItem);
         } catch {
-          queueNote = "The design is saved, but its queue item couldn't be cleared";
+          queueNote =
+            "The design is saved, but its queue item couldn't be removed. Discard it from From queue… so it isn't reviewed twice";
         }
       } else if (queueItem) {
-        queueNote = "The queued photos are kept in the queue";
+        queueNote =
+          "The design's photos failed to save, so the queued item is still under From queue…. Discard it there once you've checked the design";
       }
       const notes = [
         skipped > 0 ? `${skipped} strand element${skipped === 1 ? "" : "s"} left out` : null,

@@ -40,9 +40,7 @@ export default function QueuePage() {
     const room = Math.max(MAX_QUEUE_PHOTOS - files.length, 0);
     setNotice(
       picked.length > room
-        ? room > 0
-          ? `Only ${MAX_QUEUE_PHOTOS} photos fit in one item, so ${picked.length - room} were left out.`
-          : `An item holds ${MAX_QUEUE_PHOTOS} photos. Clear some to add more.`
+        ? `An item holds ${MAX_QUEUE_PHOTOS} photos, so ${picked.length - room} were left out.`
         : ""
     );
     setFiles([...files, ...picked.slice(0, room)]);
@@ -51,6 +49,7 @@ export default function QueuePage() {
   const add = async () => {
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       await addToImportQueue(description.trim() || null, files);
       setFiles([]);
@@ -70,8 +69,8 @@ export default function QueuePage() {
     try {
       await removeImportQueueItem(item);
       setItems((prev) => prev?.filter((i) => i.id !== item.id) ?? null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't discard the item.");
+    } catch {
+      setError("Couldn't discard. Check your connection and try again.");
     }
   };
 
@@ -125,15 +124,18 @@ export default function QueuePage() {
         </div>
 
         {files.length > 0 && (
-          <ul className="flex gap-2 overflow-x-auto">
+          <ul className="flex gap-2 overflow-x-auto p-1">
             {previews.map((url, i) => (
               <li key={url} className="relative shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={url} alt={`Photo ${i + 1}`} className="w-20 h-20 object-cover rounded-md" />
                 <button
                   type="button"
-                  onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
-                  className="absolute -top-1 -right-1 bg-white border border-gray-300 rounded-full w-6 h-6 text-xs leading-none"
+                  onClick={() => {
+                    setNotice("");
+                    setFiles((prev) => prev.filter((_, j) => j !== i));
+                  }}
+                  className="absolute -top-2 -right-2 flex items-center justify-center bg-white border border-gray-300 rounded-full w-8 h-8 text-sm leading-none"
                   aria-label={`Remove photo ${i + 1}`}
                 >
                   ×
@@ -141,6 +143,11 @@ export default function QueuePage() {
               </li>
             ))}
           </ul>
+        )}
+        {files.length >= MAX_QUEUE_PHOTOS && (
+          <p className="text-xs text-gray-600">
+            {MAX_QUEUE_PHOTOS} of {MAX_QUEUE_PHOTOS} photos. Remove one to add another.
+          </p>
         )}
 
         <input
@@ -162,8 +169,8 @@ export default function QueuePage() {
           {busy ? "Adding…" : `Add to queue${files.length ? ` (${files.length} photo${files.length === 1 ? "" : "s"})` : ""}`}
         </button>
 
-        {notice && <p className="text-sm text-gray-700">{notice}</p>}
-        {error && <p className="text-sm text-red-700">{error}</p>}
+        {notice && <p role="status" className="text-sm text-gray-700">{notice}</p>}
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       </section>
 
       <section className="mt-8">
@@ -186,7 +193,7 @@ export default function QueuePage() {
                 type="button"
                 onClick={() => discard(item)}
                 className="p-2 text-gray-400 hover:text-red-700"
-                aria-label="Discard queued photos"
+                aria-label={`Discard ${item.description || "queued item"}, ${item.photo_paths.length} photos`}
                 title="Discard"
               >
                 <Trash2 className="w-4 h-4" />

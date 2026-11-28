@@ -4,14 +4,15 @@
 -- The photos live in the owner-scoped design-photos bucket under
 -- {user_id}/queue/{queue_id}/{uuid}.{ext}. The bucket policies (0013) check
 -- only the first path segment, so no storage change is needed. A queue item
--- is removed when its design is created, or when it's discarded.
+-- is removed once its design is saved (kept if the design's photos failed),
+-- or when it's discarded.
 --
 -- Additive: the queue is new, so nothing else reads it and it can be applied
 -- before or after the code deploys.
 
 create table if not exists public.import_queue (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null default auth.uid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   description text check (char_length(description) <= 300),
   -- Up to four photos, the most identify accepts in one call.
   photo_paths text[] not null default '{}'

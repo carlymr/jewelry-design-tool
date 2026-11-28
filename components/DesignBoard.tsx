@@ -1041,6 +1041,7 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
   const openImport = () => {
     if (dirty && !confirm("Discard unsaved changes to the current design?")) return;
     setImportNotice("");
+    setSeed(null);
     setImporting(true);
   };
 
@@ -1099,6 +1100,9 @@ export default function DesignBoard({ materials, onMaterialsChanged }: Props) {
 
   const handleImported = (design: Design, notice: string | null) => {
     setImporting(false);
+    // The seed held the photos and queue item of the import that just saved;
+    // clear it so the next "From photo…" doesn't reopen with them.
+    setSeed(null);
     setDesigns((prev) => [design, ...prev.filter((d) => d.id !== design.id)]);
     loadDesign(design);
     setImportNotice(notice ?? "");

@@ -1,6 +1,6 @@
 import { getSupabase } from "./supabase";
-import { DESIGN_PHOTOS_BUCKET } from "./design-photos";
-import { ownedPhotoUrls, removeOwnedPhotos, uploadOwnedPhoto } from "./photo-upload";
+import { DESIGN_PHOTOS_BUCKET, deleteDesignPhotos, designPhotoUrls } from "./design-photos";
+import { uploadOwnedPhoto } from "./photo-upload";
 
 // The import queue (GRA-54): photos taken on a phone, kept until they're
 // reviewed on a laptop. Items are rows in import_queue (migration 0019); the
@@ -49,14 +49,14 @@ export async function addToImportQueue(
     if (error) throw new Error(error.message);
     return data;
   } catch (e) {
-    await removeOwnedPhotos(DESIGN_PHOTOS_BUCKET, paths).catch(() => {});
+    await deleteDesignPhotos(paths).catch(() => {});
     throw e;
   }
 }
 
 /** Downloads a queue item's photos as files, in their stored order. */
 export async function loadImportQueuePhotos(item: ImportQueueItem): Promise<File[]> {
-  const urls = await ownedPhotoUrls(DESIGN_PHOTOS_BUCKET, item.photo_paths);
+  const urls = await designPhotoUrls(item.photo_paths);
   return Promise.all(
     item.photo_paths.map(async (path, i) => {
       const url = urls[path];
@@ -71,10 +71,12 @@ export async function loadImportQueuePhotos(item: ImportQueueItem): Promise<File
   );
 }
 
-/** Removes a queue item: the row first, so it disappears even if a photo
- * can't be deleted, then its photos. */
+/** Removes a queue item. The row is the item: once it's deleted the item is
+ * gone, so only a failed row delete is an error. Its photos are cleaned up
+ * after; if that fails they're left in storage, which doesn't stop the item
+ * being removed. */
 export async function removeImportQueueItem(item: ImportQueueItem): Promise<void> {
   const { error } = await getSupabase().from("import_queue").delete().eq("id", item.id);
   if (error) throw new Error(error.message);
-  await removeOwnedPhotos(DESIGN_PHOTOS_BUCKET, item.photo_paths);
+  await deleteDesignPhotos(item.photo_paths).catch(() => {});
 }
