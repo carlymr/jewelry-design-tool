@@ -1266,11 +1266,21 @@ export default function DesignBoard({
       setDirty(true);
       return "pending";
     }
-    // The header shows the outcome beside the name, so no banner here.
-    const saved = await updateDesign(currentId, { name: next });
+    // The board takes the new name before the write starts. Save writes the
+    // board's name too, and a Save clicked straight after editing (the click
+    // is what ends the edit) would otherwise send the old name and, landing
+    // second, undo the rename. The header shows the outcome, so no banner.
+    const previous = name;
     setName(next);
-    setDesigns((prev) => prev.map((d) => (d.id === saved.id ? { ...d, name: saved.name } : d)));
-    return "saved";
+    try {
+      const saved = await updateDesign(currentId, { name: next });
+      setDesigns((prev) => prev.map((d) => (d.id === saved.id ? { ...d, name: saved.name } : d)));
+      return "saved";
+    } catch (e) {
+      // Back to the saved name, unless the name has moved on since.
+      setName((cur) => (cur === next ? previous : cur));
+      throw e;
+    }
   };
 
   const changeStatus = async (next: DesignStatus) => {
