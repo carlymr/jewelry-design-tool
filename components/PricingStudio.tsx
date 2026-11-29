@@ -396,6 +396,10 @@ export default function PricingStudio({ materials, designId }: Props) {
   // The ?? covers rows read before migration 0013 adds the columns.
   const photoPaths = useMemo(() => design?.photo_paths ?? [], [design]);
   const status: DesignStatus = design?.status ?? "design";
+  // A piece that isn't for sale (GRA-67) gets no prompts to list it: no link
+  // picker, URL field or publish panel unless it's already linked. The listing
+  // itself can still be drafted, and changing the status brings them back.
+  const keeping = status === "keeping";
 
   useEffect(() => {
     setEtsyUrlInput(design?.etsy_listing_url ?? "");
@@ -934,9 +938,11 @@ export default function PricingStudio({ materials, designId }: Props) {
             link can itself mark it Listed; the picker is offered at any status.
             The buttons keep focus where it is (onMouseDown), so a half-typed
             URL isn't saved by the field's blur on the way to the click. */}
-        {design && (status !== "design" || design.etsy_listing_url || etsyShop?.connected) && (
+        {design &&
+          (design.etsy_listing_url ||
+            (!keeping && (status !== "design" || etsyShop?.connected))) && (
           <div className="flex items-center gap-1 min-w-0 w-full sm:w-auto sm:flex-1 sm:max-w-lg">
-            {(status !== "design" || design.etsy_listing_url) && (
+            {((status !== "design" && !keeping) || design.etsy_listing_url) && (
               <input
                 type="url"
                 value={etsyUrlInput}
@@ -950,7 +956,7 @@ export default function PricingStudio({ materials, designId }: Props) {
                 className="flex-1 min-w-0 px-2 py-1.5 border border-gray-300 rounded-md text-sm bg-white"
               />
             )}
-            {etsyShop?.connected && (
+            {etsyShop?.connected && (!keeping || design.etsy_listing_url) && (
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
@@ -1369,7 +1375,13 @@ export default function PricingStudio({ materials, designId }: Props) {
               </div>
               {/* After settings load, so the form seeds from remembered
                   choices and a publish can't overwrite them with defaults. */}
-              {etsyShop && !etsyShop.connected && (
+              {keeping && (
+                <p className="text-sm text-gray-500">
+                  This piece is marked Keeping, so it isn&apos;t offered for
+                  publishing. Change its status to list it on Etsy.
+                </p>
+              )}
+              {!keeping && etsyShop && !etsyShop.connected && (
                 <p className="text-sm text-gray-500">
                   Connect your Etsy shop at the top of the page to publish this
                   listing as a draft.
@@ -1385,7 +1397,7 @@ export default function PricingStudio({ materials, designId }: Props) {
                   unsaved={dirty || saving || saveFailed}
                 />
               )}
-              {design && settingsLoaded && etsyShop?.connected && (
+              {design && !keeping && settingsLoaded && etsyShop?.connected && (
                 <EtsyPublish
                   shop={etsyShop}
                   design={design}

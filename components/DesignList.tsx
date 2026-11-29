@@ -21,10 +21,24 @@ import { useMaterials } from "@/lib/useMaterials";
 import { DESIGN_STATUS_LABELS, type Design, type DesignStatus } from "@/lib/types";
 
 // The home page (GRA-55): the phone's queued sets to review (GRA-54), then the
-// designs grouped by where they are. Archived designs wait behind a toggle.
+// designs grouped by where they are, split into tabs (GRA-66) so finished and
+// listed pieces don't sink below a long run of works in progress.
 
-/** The sections, in the order a piece moves through them. */
-const SECTIONS: DesignStatus[] = ["design", "construction", "finished", "listed", "sold"];
+/** The tabs, each holding its statuses as sections, in the order a piece moves
+ * through them. Every status is in exactly one tab; In progress also holds the
+ * To review queue. */
+const TABS = [
+  { id: "in-progress", label: "In progress", statuses: ["design", "construction"] },
+  { id: "finished", label: "Finished", statuses: ["finished", "listed", "keeping"] },
+  { id: "sold", label: "Sold", statuses: ["sold"] },
+  { id: "archived", label: "Archived", statuses: ["archived"] },
+] as const satisfies readonly { id: string; label: string; statuses: readonly DesignStatus[] }[];
+type TabId = (typeof TABS)[number]["id"];
+const DEFAULT_TAB: TabId = "in-progress";
+const isTabId = (v: string | null): v is TabId => TABS.some((t) => t.id === v);
+/** The tab last shown this visit, for arriving at "/" without ?tab= (the nav,
+ * or All designs from a design). Back navigation uses the URL itself. */
+const TAB_KEY = "design-list-tab";
 
 export default function DesignList() {
   const [designs, setDesigns] = useState<Design[] | null>(null);
@@ -32,7 +46,47 @@ export default function DesignList() {
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   // First-photo pictures for the To review rows, keyed by queue item id.
   const [queueThumbs, setQueueThumbs] = useState<Record<string, string>>({});
-  const [showArchived, setShowArchived] = useState(false);
+  // The selected tab rides in the URL (?tab=), so Back from a design's editor
+  // returns to it. Read after mount: the page is rendered without the query.
+  const [tab, setTab] = useState<TabId>(DEFAULT_TAB);
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("tab");
+    let remembered: string | null = null;
+    try {
+      remembered = sessionStorage.getItem(TAB_KEY);
+    } catch {
+      // Without storage the list just opens on the first tab.
+    }
+    const initial = isTabId(fromUrl) ? fromUrl : isTabId(remembered) ? remembered : null;
+    if (initial) selectTab(initial);
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const selectTab = (next: TabId) => {
+    setTab(next);
+    try {
+      sessionStorage.setItem(TAB_KEY, next);
+    } catch {
+      // Only the remembered tab is lost.
+    }
+    const url = new URL(window.location.href);
+    if (next === DEFAULT_TAB) url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    // Replace, not push: switching tabs shouldn't fill the Back history.
+    window.history.replaceState(window.history.state, "", url);
+  };
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  // Arrow keys move between tabs, as in any tab list.
+  const onTabKey = (e: React.KeyboardEvent) => {
+    const at = TABS.findIndex((t) => t.id === tab);
+    const step =
+      e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : e.key === "Home" ? -at : e.key === "End" ? TABS.length - 1 - at : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = TABS[(at + step + TABS.length) % TABS.length].id;
+    selectTab(next);
+    tabRefs.current[next]?.focus();
+  };
   const [error, setError] = useState("");
   // Existing Etsy listings are queued in bulk (GRA-58): each one's photos and
   // details go into the queue, to be identified and reviewed like a phone set.
@@ -153,7 +207,10 @@ export default function DesignList() {
 
   const loaded = designs !== null && queue !== null;
   const inStatus = (status: DesignStatus) => (designs ?? []).filter((d) => d.status === status);
-  const archived = inStatus("archived");
+  const tabCount = (t: (typeof TABS)[number]) =>
+    (designs ?? []).filter((d) => (t.statuses as readonly DesignStatus[]).includes(d.status))
+      .length + (t.id === "in-progress" ? (queue ?? []).length : 0);
+  const current = TABS.find((t) => t.id === tab) ?? TABS[0];
   const nothingYet = loaded && designs.length === 0 && queue.length === 0;
 
   return (
@@ -224,7 +281,42 @@ export default function DesignList() {
 
       {loaded && !error && !nothingYet && (
         <>
-          {queue.length > 0 && (
+          <div
+            role="tablist"
+            aria-label="Designs by stage"
+            onKeyDown={onTabKey}
+            className="mb-6 flex gap-1 overflow-x-auto rounded-lg bg-gray-100 p-1"
+          >
+            {TABS.map((t) => {
+              const on = t.id === tab;
+              return (
+                <button
+                  key={t.id}
+                  ref={(el) => {
+                    tabRefs.current[t.id] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`designs-tab-${t.id}`}
+                  aria-selected={on}
+                  aria-controls="designs-tabpanel"
+                  tabIndex={on ? 0 : -1}
+                  onClick={() => selectTab(t.id)}
+                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 sm:px-4 ${
+                    on ? "bg-white text-purple-700 shadow-sm" : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  {t.label}
+                  <span className={`text-xs ${on ? "text-purple-600" : "text-gray-500"}`}>
+                    {tabCount(t)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div role="tabpanel" id="designs-tabpanel" aria-labelledby={`designs-tab-${current.id}`}>
+          {current.id === "in-progress" && queue.length > 0 && (
             <section className="mb-8">
               <h2 className="font-semibold text-gray-900">To review ({queue.length})</h2>
               {queueNotice && (
@@ -277,7 +369,7 @@ export default function DesignList() {
             </section>
           )}
 
-          {SECTIONS.map((status) => {
+          {current.statuses.map((status) => {
             const list = inStatus(status);
             return (
               <section key={status} className="mb-8">
@@ -287,45 +379,19 @@ export default function DesignList() {
                 {list.length === 0 ? (
                   <p className="mt-2 text-sm text-gray-500">None yet.</p>
                 ) : (
-                  <Grid designs={list} thumbs={thumbs} showStatus={false} />
+                  <Grid designs={list} thumbs={thumbs} />
                 )}
               </section>
             );
           })}
-
-          {archived.length > 0 && (
-            <section className="mb-8">
-              <button
-                type="button"
-                onClick={() => setShowArchived((v) => !v)}
-                aria-expanded={showArchived}
-                aria-controls="archived-designs"
-                className="min-h-11 py-3 text-sm text-purple-700 hover:text-purple-900"
-              >
-                {showArchived ? "Hide" : "Show"} archived ({archived.length})
-              </button>
-              {showArchived && (
-                <div id="archived-designs">
-                  <Grid designs={archived} thumbs={thumbs} showStatus />
-                </div>
-              )}
-            </section>
-          )}
+          </div>
         </>
       )}
     </main>
   );
 }
 
-function Grid({
-  designs,
-  thumbs,
-  showStatus,
-}: {
-  designs: Design[];
-  thumbs: Record<string, string>;
-  showStatus: boolean;
-}) {
+function Grid({ designs, thumbs }: { designs: Design[]; thumbs: Record<string, string> }) {
   return (
     <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
       {designs.map((d) => (
@@ -333,7 +399,6 @@ function Grid({
           <Card
             design={d}
             thumb={d.thumbnail_path ? thumbs[d.thumbnail_path] : undefined}
-            showStatus={showStatus}
           />
         </li>
       ))}
@@ -341,14 +406,10 @@ function Grid({
   );
 }
 
-function Card({ design, thumb, showStatus }: { design: Design; thumb?: string; showStatus: boolean }) {
-  // The section heading already names the status, so a card only adds the
-  // status when it's shown alone (archived), and says "On Etsy" when a live
-  // listing isn't already implied by the status.
-  const onEtsy = !!design.etsy_listing_url && design.status !== "listed";
-  const detail = [showStatus ? DESIGN_STATUS_LABELS[design.status] : null, onEtsy ? "On Etsy" : null]
-    .filter(Boolean)
-    .join(" · ");
+function Card({ design, thumb }: { design: Design; thumb?: string }) {
+  // The section heading already names the status, so a card only says "On
+  // Etsy" when a live listing isn't already implied by the status.
+  const detail = design.etsy_listing_url && design.status !== "listed" ? "On Etsy" : "";
   return (
     <Link
       href={`/design/${design.id}`}

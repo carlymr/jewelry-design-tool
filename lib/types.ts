@@ -156,13 +156,15 @@ export interface Design {
   updated_at: string;
 }
 
-/** Where a piece is between the board and a sale (migration 0013's check
- * constraint holds the same list). */
+/** Where a piece is between the board and a sale (the designs_status_check
+ * constraint holds the same list; 0025 is its latest form). `keeping` is a
+ * finished piece that isn't for sale: kept or given away (GRA-67). */
 export const DESIGN_STATUSES = [
   "design",
   "construction",
   "finished",
   "listed",
+  "keeping",
   "sold",
   "archived",
 ] as const;
@@ -188,6 +190,7 @@ export const DESIGN_STATUS_LABELS: Record<DesignStatus, string> = {
   construction: "In construction",
   finished: "Finished, unlisted",
   listed: "Listed",
+  keeping: "Keeping",
   sold: "Sold",
   archived: "Archived",
 };
