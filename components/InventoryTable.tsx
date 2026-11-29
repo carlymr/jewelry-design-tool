@@ -49,7 +49,6 @@ interface Props {
 }
 
 export default function InventoryTable({ materials, loading, onChanged }: Props) {
-  const faceUrls = useFaceUrls(materials.map((m) => m.face_path));
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("name");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
@@ -113,6 +112,8 @@ export default function InventoryTable({ materials, loading, onChanged }: Props)
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
   const paged = sorted.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+  // Only the rows on this page: the rest aren't drawn.
+  const faceUrls = useFaceUrls(paged.map((m) => m.face_path));
 
   const toggleSort = (key: SortKey) => {
     if (sortBy === key) {

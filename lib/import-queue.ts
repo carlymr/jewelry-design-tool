@@ -92,7 +92,7 @@ export async function queueEtsyListing(listingId: number): Promise<ImportQueueIt
 export async function queueThumbnailUrls(
   items: ImportQueueItem[]
 ): Promise<Record<string, string>> {
-  const urls = await designPhotoUrls(items.map((i) => i.photo_paths[0]));
+  const urls = await designPhotoUrls(items.map((i) => i.photo_paths[0]), "thumb");
   const byItem: Record<string, string> = {};
   for (const item of items) {
     const url = urls[item.photo_paths[0]];

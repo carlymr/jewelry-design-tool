@@ -36,10 +36,11 @@ import { useSession } from "@/components/AuthGate";
 import { apiHeaders } from "@/lib/auth";
 import { listDesigns, updateDesign } from "@/lib/designs";
 import {
+  DESIGN_PHOTOS_BUCKET,
   deleteDesignPhotos,
-  designPhotoUrls,
   uploadDesignPhoto,
 } from "@/lib/design-photos";
+import { useOwnedPhotoUrls } from "@/lib/photo-urls";
 import { advanceMm, resolveMount } from "@/lib/bezel-fit";
 import { faceUrlOf, useFaceUrls } from "@/lib/material-faces";
 import {
@@ -59,6 +60,7 @@ import {
 } from "@/lib/types";
 
 const MM_PER_INCH = 25.4;
+const NO_URLS: Record<string, string> = {};
 /** How far the laid-out strand may be from the target length before the
  * pricing tab points it out. */
 const LENGTH_LEEWAY_IN = 1;
@@ -211,7 +213,6 @@ export default function PricingStudio({ materials, designId }: Props) {
   // are design metadata, written straight to the row rather than through the
   // pricing draft's Save — an uploaded file must be recorded right away or
   // it's orphaned in storage.
-  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   // The photo open at full size (GRA-62), by path.
   const [zoomedPhoto, setZoomedPhoto] = useState<string | null>(null);
@@ -400,27 +401,13 @@ export default function PricingStudio({ materials, designId }: Props) {
     setEtsyUrlInput(design?.etsy_listing_url ?? "");
   }, [design?.id, design?.etsy_listing_url]);
 
+  // Thumbnails for the strip, the originals for the lightbox (signed now, but
+  // only downloaded when one is opened).
+  const photoThumbs = useOwnedPhotoUrls(DESIGN_PHOTOS_BUCKET, photoPaths, "thumb") ?? NO_URLS;
+  const photoUrls = useOwnedPhotoUrls(DESIGN_PHOTOS_BUCKET, photoPaths, "full") ?? NO_URLS;
   // The lightbox steps through the photos that have a display URL.
   const shownPhotos = photoPaths.filter((p) => photoUrls[p]);
   const zoomedIndex = zoomedPhoto ? shownPhotos.indexOf(zoomedPhoto) : -1;
-
-  // Signed display URLs for photos we don't have one for yet.
-  useEffect(() => {
-    const missing = photoPaths.filter((p) => !photoUrls[p]);
-    if (missing.length === 0) return;
-    let cancelled = false;
-    designPhotoUrls(missing)
-      .then((urls) => {
-        if (!cancelled) setPhotoUrls((prev) => ({ ...prev, ...urls }));
-      })
-      .catch(() => {
-        // Thumbnails just don't render; the paths still go to the generator.
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photoPaths]);
 
   /** Write design metadata (photos, status, Etsy link) and refresh the row
    * in place. The pricing working copy lives in separate state, so replacing
@@ -1208,7 +1195,7 @@ export default function PricingStudio({ materials, designId }: Props) {
                           i === 0 ? "border-purple-400 ring-1 ring-purple-300" : "border-gray-200"
                         }`}
                       >
-                        {photoUrls[path] ? (
+                        {photoThumbs[path] && photoUrls[path] ? (
                           <button
                             type="button"
                             onClick={() => setZoomedPhoto(path)}
@@ -1220,7 +1207,7 @@ export default function PricingStudio({ materials, designId }: Props) {
                                 Supabase host configured for no real gain here. */}
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
-                              src={photoUrls[path]}
+                              src={photoThumbs[path]}
                               alt={`Photo ${i + 1} of the piece`}
                               className="w-full h-full object-cover"
                             />

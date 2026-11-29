@@ -1,5 +1,10 @@
-import { useEffect, useState } from "react";
-import { ownedPhotoUrls, removeOwnedPhotos, uploadOwnedPhoto } from "./photo-upload";
+import {
+  ownedPhotoUrls,
+  removeOwnedPhotos,
+  uploadOwnedPhoto,
+  type PhotoSize,
+} from "./photo-upload";
+import { useOwnedPhotoUrls } from "./photo-urls";
 import type { Material } from "./types";
 
 // Face photos for cabochons (GRA-15), kept in the owner-scoped material-faces
@@ -8,10 +13,6 @@ import type { Material } from "./types";
 // the stone rather than the generated approximation.
 
 export const MATERIAL_FACES_BUCKET = "material-faces";
-
-// Signed URLs last an hour (see ownedPhotoUrls); refresh before they lapse
-// so a board or inventory left open keeps its photos.
-const URL_REFRESH_MS = 50 * 60 * 1000;
 
 /** A face photo ready to draw: its display URL and how far to turn it, in
  * degrees, within the stone's own drawing. */
@@ -26,7 +27,8 @@ export const uploadMaterialFace = (materialId: string, file: File) =>
   uploadOwnedPhoto(MATERIAL_FACES_BUCKET, materialId, file);
 
 /** Short-lived display URLs, keyed by path. Missing objects are left out. */
-export const materialFaceUrls = (paths: string[]) => ownedPhotoUrls(MATERIAL_FACES_BUCKET, paths);
+export const materialFaceUrls = (paths: string[], size: PhotoSize = "full") =>
+  ownedPhotoUrls(MATERIAL_FACES_BUCKET, paths, size);
 
 export const deleteMaterialFaces = (paths: string[]) =>
   removeOwnedPhotos(MATERIAL_FACES_BUCKET, paths);
@@ -44,32 +46,16 @@ export function faceUrlOf(
   return href ? { href, rotation: turn } : null;
 }
 
-/** Signed URLs for the face photos among `paths`, refetched when the set of
- * paths changes and on a timer before they expire. Failures leave the faces
- * out rather than blocking the page. */
-export function useFaceUrls(paths: (string | null | undefined)[]): Record<string, string> {
-  const [urls, setUrls] = useState<Record<string, string>>({});
-  const key = [...new Set(paths.filter((p): p is string => !!p))].sort().join("\n");
-  useEffect(() => {
-    const wanted = key ? key.split("\n") : [];
-    if (wanted.length === 0) {
-      setUrls({});
-      return;
-    }
-    let stale = false;
-    const load = () => {
-      materialFaceUrls(wanted)
-        .then((next) => {
-          if (!stale) setUrls(next);
-        })
-        .catch(() => {});
-    };
-    load();
-    const timer = setInterval(load, URL_REFRESH_MS);
-    return () => {
-      stale = true;
-      clearInterval(timer);
-    };
-  }, [key]);
-  return urls;
+const NO_URLS: Record<string, string> = {};
+
+/** Signed URLs for the face photos among `paths`, kept fresh while the page
+ * is open (see useOwnedPhotoUrls). Thumbnails unless `size` is "full": every
+ * swatch and the board draw from the thumbnail, and only a view of the photo
+ * itself needs the original. Failures leave the faces out rather than
+ * blocking the page. */
+export function useFaceUrls(
+  paths: (string | null | undefined)[],
+  size: PhotoSize = "thumb"
+): Record<string, string> {
+  return useOwnedPhotoUrls(MATERIAL_FACES_BUCKET, paths, size) ?? NO_URLS;
 }

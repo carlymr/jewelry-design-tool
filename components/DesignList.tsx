@@ -7,6 +7,7 @@ import EtsyListingPicker from "@/components/EtsyListingPicker";
 import { etsyListingIds, type EtsyListingSummary } from "@/lib/etsy";
 import { listDesigns } from "@/lib/designs";
 import { designPhotoUrls } from "@/lib/design-photos";
+import { PHOTO_URL_REFRESH_MS } from "@/lib/photo-upload";
 import {
   identifyQueueItem,
   listImportQueue,
@@ -24,8 +25,6 @@ import { DESIGN_STATUS_LABELS, type Design, type DesignStatus } from "@/lib/type
 
 /** The sections, in the order a piece moves through them. */
 const SECTIONS: DesignStatus[] = ["design", "construction", "finished", "listed", "sold"];
-/** Picture URLs are signed for an hour; refresh them before they lapse. */
-const PICTURE_REFRESH_MS = 50 * 60 * 1000;
 
 export default function DesignList() {
   const [designs, setDesigns] = useState<Design[] | null>(null);
@@ -132,7 +131,7 @@ export default function DesignList() {
         .then(setQueueThumbs)
         .catch(() => {}); // rows still work without pictures
     refresh();
-    const timer = setInterval(refresh, PICTURE_REFRESH_MS);
+    const timer = setInterval(refresh, PHOTO_URL_REFRESH_MS);
     return () => clearInterval(timer);
     // The queue is read once per load; queueKey stands for its contents.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -148,7 +147,7 @@ export default function DesignList() {
         .then(setThumbs)
         .catch(() => {}); // cards still work without pictures
     refresh();
-    const timer = setInterval(refresh, PICTURE_REFRESH_MS);
+    const timer = setInterval(refresh, PHOTO_URL_REFRESH_MS);
     return () => clearInterval(timer);
   }, [picturesKey]);
 

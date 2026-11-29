@@ -285,7 +285,8 @@ export default function MaterialDetailModal({ material, onClose, onChanged, onEr
   const labels = sizeLabels(shape);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const faceUrls = useFaceUrls([material.face_path]);
+  // The photo itself is shown here, so this asks for the original.
+  const faceUrls = useFaceUrls([material.face_path], "full");
   // Focus the dialog rather than a field: a field would bring up the keyboard
   // on mobile, but keyboard users still need focus to start inside the dialog.
   const dialogRef = useRef<HTMLDivElement>(null);
