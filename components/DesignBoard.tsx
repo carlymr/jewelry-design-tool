@@ -28,6 +28,7 @@ import SearchField from "@/components/SearchField";
 import MaterialDetailModal from "@/components/MaterialDetail";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
 import DesignPhotos from "@/components/DesignPhotos";
+import DesignHeader from "@/components/DesignHeader";
 import ImportQueueModal from "@/components/ImportQueueModal";
 import type { ImportQueueItem } from "@/lib/import-queue";
 import { etsyListingIds, type EtsyListingSummary } from "@/lib/etsy";
@@ -92,6 +93,7 @@ import {
   presentCategories,
   type Design,
   type DesignBead,
+  type DesignStatus,
   type Material,
 } from "@/lib/types";
 
@@ -298,11 +300,13 @@ export default function DesignBoard({
   );
   // Display URLs for cabochon face photos (GRA-15), shared by the strand and palette.
   const faceUrls = useFaceUrls(materials.map((m) => m.face_path));
-  // The open design's photos of the finished piece (not its thumbnail).
-  const photoPaths = useMemo(
-    () => designs.find((d) => d.id === currentId)?.photo_paths ?? [],
+  // The open design's saved row: its photos of the finished piece, status and
+  // thumbnail, which the header and photo row show.
+  const savedRow = useMemo(
+    () => designs.find((d) => d.id === currentId) ?? null,
     [designs, currentId]
   );
+  const photoPaths = useMemo(() => savedRow?.photo_paths ?? [], [savedRow]);
   const detailMaterial = detailId ? materialById.get(detailId) ?? null : null;
 
   // The bezel a placed cabochon sits in (GRA-29). A stale setting resolves
@@ -1224,6 +1228,68 @@ export default function DesignBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Draws the strand on the board into the design's thumbnail and records the
+   * new path (or its removal) on the row in place. */
+  const writeThumbnail = async (designId: string, previousPath: string | null) => {
+    const elements = beads.map((b) => {
+      const m = materialById.get(b.material_id);
+      return { visual: m?.visual ?? null, facePath: m?.face_path ?? null };
+    });
+    const path = await saveDesignThumbnail(designId, previousPath, elements);
+    setDesigns((prev) =>
+      prev.map((d) => (d.id === designId ? { ...d, thumbnail_path: path } : d))
+    );
+  };
+
+  // --- the header (GRA-68): name, status and thumbnail change in place ---
+  const [regenerating, setRegenerating] = useState(false);
+  const regenerateThumbnail = async () => {
+    if (!savedRow) return;
+    setRegenerating(true);
+    setError("");
+    try {
+      await writeThumbnail(savedRow.id, savedRow.thumbnail_path);
+    } catch (e) {
+      setError(
+        `The thumbnail couldn't be redrawn${e instanceof Error ? ` (${e.message})` : ""}.`
+      );
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
+  /** A saved design's rename goes straight to the row, leaving the strand's
+   * unsaved edits alone; a new design's name is saved with its first Save. */
+  const renameDesign = async (next: string) => {
+    if (!currentId) {
+      setName(next);
+      setDirty(true);
+      return;
+    }
+    setError("");
+    try {
+      const saved = await updateDesign(currentId, { name: next });
+      setName(next);
+      setDesigns((prev) => prev.map((d) => (d.id === saved.id ? { ...d, name: saved.name } : d)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to rename the design");
+      throw e;
+    }
+  };
+
+  const changeStatus = async (next: DesignStatus) => {
+    if (!currentId) return;
+    setError("");
+    try {
+      const saved = await updateDesign(currentId, { status: next });
+      setDesigns((prev) =>
+        prev.map((d) => (d.id === saved.id ? { ...d, status: saved.status } : d))
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to update status");
+    }
+  };
+
   const saveDesign = async () => {
     setSaving(true);
     setError("");
@@ -1256,17 +1322,8 @@ export default function DesignBoard({
       // The list's picture (GRA-56). Written after the save, so a failed
       // picture never loses the design; the owner is told, and the design stays.
       try {
-        const elements = beads.map((b) => {
-          const m = materialById.get(b.material_id);
-          return { visual: m?.visual ?? null, facePath: m?.face_path ?? null };
-        });
-        const path = await saveDesignThumbnail(saved.id, saved.thumbnail_path, elements);
+        await writeThumbnail(saved.id, saved.thumbnail_path);
         setImportNotice("");
-        if (path) {
-          setDesigns((prev) =>
-            prev.map((d) => (d.id === saved.id ? { ...d, thumbnail_path: path } : d))
-          );
-        }
       } catch (e) {
         setImportNotice(
           `Saved, but the design's thumbnail couldn't be updated${e instanceof Error ? ` (${e.message})` : ""}.`
@@ -1587,6 +1644,27 @@ export default function DesignBoard({
       className="space-y-4"
       onKeyDown={handleKeyDown}
     >
+      {/* The design's name, status and thumbnail (GRA-68), above everything. */}
+      <DesignHeader
+        name={name}
+        onRename={renameDesign}
+        status={savedRow?.status ?? null}
+        onStatusChange={changeStatus}
+        thumbnailPath={savedRow?.thumbnail_path ?? null}
+        onRegenerate={regenerateThumbnail}
+        regenerating={regenerating}
+        regenerateBlocked={
+          !savedRow
+            ? "Save the design first"
+            : beads.length === 0
+              ? "Add something to the strand first"
+              : saving
+                ? "Saving…"
+                : null
+        }
+        unsavedStrand={dirty}
+      />
+
       {/* Design toolbar */}
       <div className="bg-gray-50 p-4 rounded-lg flex flex-wrap items-center gap-3">
         <button
@@ -1610,17 +1688,6 @@ export default function DesignBoard({
         >
           From Etsy…
         </button>
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            setDirty(true);
-          }}
-          className="px-3 py-2 border border-gray-300 rounded-md text-sm flex-1 min-w-40"
-          placeholder="Design name"
-          aria-label="Design name"
-        />
         <label className="text-sm text-gray-600 flex items-center gap-2">
           Target
           <select
