@@ -9,6 +9,8 @@ npm run dev     # dev server (uses .env.local)
 npm run build   # production build + type check — run this to verify changes
 ```
 
+**Testing in a browser without Google sign-in**: with the dev server running, `node scripts/dev-login.mjs` prints a one-time link that signs the browser that opens it into `localhost:3000` as a separate test account (`dev-test@example.com`, which row-level security keeps away from the owner's data and Etsy connection). `--email <address>` signs in as a real account instead: do that only when the owner asks for it for a specific check. The script uses the `SUPABASE_ACCESS_TOKEN` in `.env.local`; nothing in the app knows about it.
+
 There is no test suite or lint config yet. Node 24 is required (`.nvmrc`); supabase-js breaks on Node < 22.
 
 **Do not run `npm run build` while a dev server is running** — the production build corrupts the dev server's `.next` state, causing `__webpack_modules__[moduleId] is not a function` 500s. If that happens: stop the dev server, `rm -rf .next`, restart.
