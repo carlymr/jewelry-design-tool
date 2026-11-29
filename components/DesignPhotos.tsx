@@ -1,49 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import PhotoLightbox from "@/components/PhotoLightbox";
-import { designPhotoUrls } from "@/lib/design-photos";
-
-// Signed URLs last an hour; refetch before then, as the face photos do.
-const URL_REFRESH_MS = 50 * 60 * 1000;
+import { DESIGN_PHOTOS_BUCKET } from "@/lib/design-photos";
+import { useOwnedPhotoUrls } from "@/lib/photo-urls";
 
 // The design's photos on the board (GRA-62): a compact row of thumbnails, each
 // opening at full size, so the strand can be compared with the real piece.
 // Renders nothing when the design has no photos or none could be loaded; while
 // the URLs load, each photo holds its place so the strand doesn't shift.
 export default function DesignPhotos({ paths }: { paths: string[] }) {
-  // null until the first load settles.
-  const [urls, setUrls] = useState<Record<string, string> | null>(null);
+  // Thumbnails for the row, the originals for the lightbox (signed now, but
+  // only downloaded when one is opened). Null until the first load settles.
+  const urls = useOwnedPhotoUrls(DESIGN_PHOTOS_BUCKET, paths, "thumb");
+  const fullUrls = useOwnedPhotoUrls(DESIGN_PHOTOS_BUCKET, paths, "full");
   const [zoomed, setZoomed] = useState<number | null>(null);
-  const key = paths.join("\n");
-
-  useEffect(() => {
-    const wanted = key ? key.split("\n") : [];
-    if (wanted.length === 0) {
-      setUrls({});
-      return;
-    }
-    let stale = false;
-    const load = () => {
-      designPhotoUrls(wanted)
-        .then((next) => {
-          if (!stale) setUrls(next);
-        })
-        .catch(() => {
-          if (!stale) setUrls((prev) => prev ?? {});
-        });
-    };
-    load();
-    const timer = setInterval(load, URL_REFRESH_MS);
-    return () => {
-      stale = true;
-      clearInterval(timer);
-    };
-  }, [key]);
 
   // In the design's own order (first is primary), skipping any that are gone.
   const shown = urls ? paths.filter((p) => urls[p]) : paths;
-  const photos = urls ? shown.map((p) => urls[p]) : [];
+  const photos = urls ? shown.map((p) => fullUrls?.[p] ?? urls[p]) : [];
   if (shown.length === 0) return null;
 
   return (

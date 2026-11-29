@@ -19,30 +19,39 @@ const ACCEPTED_IMAGE_TYPES = new Set([
   "image/webp",
 ]);
 
-export async function downscaleImage(file: File): Promise<Blob> {
+/** Re-encode an image as a JPEG no larger than `maxDim` on its long side. */
+async function scaleToJpeg(source: Blob, maxDim: number, quality: number): Promise<Blob> {
   let bitmap: ImageBitmap;
   try {
-    bitmap = await createImageBitmap(file);
+    bitmap = await createImageBitmap(source);
   } catch {
     // Most often a format the browser can't decode (e.g. HEIC in Chromium).
     throw new Error("Couldn't read this image — try a JPG, PNG, or WebP.");
   }
-  const maxDim = 2000;
-  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Could not create canvas context");
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("Image compression failed"))),
-      "image/jpeg",
-      0.85
-    );
-  });
+  try {
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Could not create canvas context");
+    // JPEG has no transparency; without this a transparent PNG turns black.
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error("Image compression failed"))),
+        "image/jpeg",
+        quality
+      );
+    });
+  } finally {
+    bitmap.close();
+  }
 }
+
+export const downscaleImage = (file: Blob) => scaleToJpeg(file, 2000, 0.85);
 
 /** File extension for the media types the buckets accept; anything else is
  * rejected here rather than producing an odd object key. */
@@ -128,9 +137,45 @@ export const uploadPhoto = (file: File) => uploadForProcessing(file);
 // these helpers never need a service key. The modules that own a bucket
 // wrap them with its name.
 
+// Thumbnails. Kept photos are stored at up to 2000px (a megabyte or two), far
+// more than a swatch or a list row needs, so each one gets a small JPEG beside
+// it at the same path with a `.thumb.jpg` ending. Nothing records the
+// thumbnail: its path is derived from the photo's, it is made when the photo
+// is uploaded, and it is removed with it. A photo from before thumbnails (or
+// whose thumbnail upload failed) is shown at full size once and repaired in
+// the background, so there is nothing to backfill by hand.
+
+/** Long side of a thumbnail: enough for a cabochon drawn on the board at 2x. */
+const THUMB_MAX_PX = 512;
+const THUMB_SUFFIX = ".thumb.jpg";
+
+export type PhotoSize = "full" | "thumb";
+
+/** Where a photo's thumbnail lives. */
+export function thumbPathOf(path: string): string {
+  if (path.endsWith(THUMB_SUFFIX)) return path;
+  return path.replace(/\.[^./]+$/, "") + THUMB_SUFFIX;
+}
+
+async function uploadThumbnail(bucket: string, path: string, source: Blob): Promise<void> {
+  const thumb = await scaleToJpeg(source, THUMB_MAX_PX, 0.8);
+  const { error } = await getSupabase()
+    .storage.from(bucket)
+    .upload(thumbPathOf(path), thumb, { contentType: "image/jpeg" });
+  // Already there (two tabs repairing the same photo) is as good as done.
+  if (error && !/exists|duplicate/i.test(error.message)) throw new Error(error.message);
+}
+
 /** Upload one kept photo under `folder` (a design or material id); returns
- * its storage path. */
-export async function uploadOwnedPhoto(bucket: string, folder: string, file: File): Promise<string> {
+ * its storage path. A thumbnail is stored beside it unless `thumbnail` is
+ * false (for an image that is already small). A failed thumbnail doesn't fail
+ * the upload: it is made later, when the photo is first shown. */
+export async function uploadOwnedPhoto(
+  bucket: string,
+  folder: string,
+  file: File,
+  opts: { thumbnail?: boolean } = {}
+): Promise<string> {
   const userId = await getUserId();
   if (!userId) throw new Error("Sign in to upload photos.");
   const { blob, mediaType } = await prepareImage(file);
@@ -139,27 +184,151 @@ export async function uploadOwnedPhoto(bucket: string, folder: string, file: Fil
     .storage.from(bucket)
     .upload(path, blob, { contentType: mediaType });
   if (error) throw new Error(`Upload failed: ${error.message}`);
+  if (opts.thumbnail !== false) await uploadThumbnail(bucket, path, blob).catch(() => {});
   return path;
 }
 
-/** Short-lived display URLs, keyed by path. Missing objects are left out. */
-export async function ownedPhotoUrls(bucket: string, paths: string[]): Promise<Record<string, string>> {
-  if (paths.length === 0) return {};
+// Signed URLs. They last an hour and are reused until they have less than
+// URL_MIN_LEFT_MS to run, across page loads (localStorage): a fresh signature
+// is a new address to the browser, so signing on every load re-downloaded
+// every photo. Anything shown for longer than that must ask again on a timer
+// (PHOTO_URL_REFRESH_MS), which keeps every URL in use valid.
+const URL_LIFETIME_S = 60 * 60;
+const URL_MIN_LEFT_MS = 20 * 60 * 1000;
+export const PHOTO_URL_REFRESH_MS = 15 * 60 * 1000;
+const URL_CACHE_KEY = "photo-urls-v1";
+
+type UrlCache = Record<string, [url: string, expires: number]>;
+let urlCache: UrlCache | null = null;
+
+function loadUrlCache(): UrlCache {
+  if (urlCache) return urlCache;
+  urlCache = {};
+  try {
+    const raw = JSON.parse(localStorage.getItem(URL_CACHE_KEY) ?? "{}") as UrlCache;
+    const now = Date.now();
+    for (const [key, entry] of Object.entries(raw)) {
+      if (Array.isArray(entry) && typeof entry[0] === "string" && entry[1] > now) {
+        urlCache[key] = [entry[0], entry[1]];
+      }
+    }
+  } catch {
+    // No storage (private window, server render): the cache lasts the page.
+  }
+  return urlCache;
+}
+
+function saveUrlCache(): void {
+  const cache = loadUrlCache();
+  const now = Date.now();
+  for (const key of Object.keys(cache)) if (cache[key][1] <= now) delete cache[key];
+  try {
+    localStorage.setItem(URL_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Full or unavailable: the in-memory copy still serves this page.
+  }
+}
+
+/** Signed URLs for exactly these storage paths, from the cache where it can.
+ * Missing objects are left out. */
+async function signPaths(bucket: string, paths: string[]): Promise<Record<string, string>> {
+  const cache = loadUrlCache();
+  const fresh = Date.now() + URL_MIN_LEFT_MS;
+  const urls: Record<string, string> = {};
+  const unsigned: string[] = [];
+  for (const path of new Set(paths)) {
+    const hit = cache[`${bucket}/${path}`];
+    if (hit && hit[1] > fresh) urls[path] = hit[0];
+    else unsigned.push(path);
+  }
+  if (unsigned.length === 0) return urls;
   const { data, error } = await getSupabase()
     .storage.from(bucket)
-    .createSignedUrls(paths, 60 * 60);
+    .createSignedUrls(unsigned, URL_LIFETIME_S);
   if (error) throw new Error(error.message);
-  const urls: Record<string, string> = {};
+  // A minute short of the real expiry, to allow for the round trip.
+  const expires = Date.now() + (URL_LIFETIME_S - 60) * 1000;
   for (const item of data ?? []) {
-    if (item.path && item.signedUrl) urls[item.path] = item.signedUrl;
+    if (!item.path || !item.signedUrl) continue;
+    urls[item.path] = item.signedUrl;
+    cache[`${bucket}/${item.path}`] = [item.signedUrl, expires];
+  }
+  saveUrlCache();
+  return urls;
+}
+
+/** Short-lived display URLs, keyed by the photo's path. Missing objects are
+ * left out. `thumb` gives each photo's thumbnail; a photo that has none yet
+ * gets its full-size URL instead, and its thumbnail is made in the
+ * background for next time. */
+export async function ownedPhotoUrls(
+  bucket: string,
+  paths: string[],
+  size: PhotoSize = "full"
+): Promise<Record<string, string>> {
+  if (paths.length === 0) return {};
+  if (size === "full") return signPaths(bucket, paths);
+  const thumbs = await signPaths(bucket, paths.map(thumbPathOf));
+  const urls: Record<string, string> = {};
+  const without: string[] = [];
+  for (const path of paths) {
+    const url = thumbs[thumbPathOf(path)];
+    if (url) urls[path] = url;
+    else without.push(path);
+  }
+  if (without.length > 0) {
+    const originals = await signPaths(bucket, without);
+    for (const path of without) {
+      if (!originals[path]) continue;
+      urls[path] = originals[path];
+      repairThumbnail(bucket, path);
+    }
   }
   return urls;
 }
 
+// Background repair of missing thumbnails: a couple at a time, started after
+// the page has had a moment to show itself, each tried once per page load.
+const REPAIR_CONCURRENCY = 2;
+const REPAIR_DELAY_MS = 3000;
+const repairSeen = new Set<string>();
+const repairQueue: Array<() => Promise<void>> = [];
+let repairsRunning = 0;
+
+function runRepairs(): void {
+  while (repairsRunning < REPAIR_CONCURRENCY && repairQueue.length > 0) {
+    const job = repairQueue.shift()!;
+    repairsRunning++;
+    job()
+      .catch(() => {}) // the photo keeps showing at full size
+      .finally(() => {
+        repairsRunning--;
+        runRepairs();
+      });
+  }
+}
+
+function repairThumbnail(bucket: string, path: string): void {
+  const key = `${bucket}/${path}`;
+  if (repairSeen.has(key)) return;
+  repairSeen.add(key);
+  repairQueue.push(async () => {
+    const { data, error } = await getSupabase().storage.from(bucket).download(path);
+    if (error || !data) throw new Error(error?.message ?? "Download failed");
+    await uploadThumbnail(bucket, path, data);
+  });
+  setTimeout(runRepairs, REPAIR_DELAY_MS);
+}
+
+/** Remove photos and their thumbnails. */
 export async function removeOwnedPhotos(bucket: string, paths: string[]): Promise<void> {
   if (paths.length === 0) return;
-  const { error } = await getSupabase().storage.from(bucket).remove(paths);
+  const all = [...new Set(paths.flatMap((p) => [p, thumbPathOf(p)]))];
+  const { error } = await getSupabase().storage.from(bucket).remove(all);
   if (error) throw new Error(error.message);
+  const cache = loadUrlCache();
+  for (const path of all) delete cache[`${bucket}/${path}`];
+  saveUrlCache();
 }
 
 /** Every object under `folder`, including any orphaned by an interrupted

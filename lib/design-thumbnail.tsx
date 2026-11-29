@@ -111,7 +111,7 @@ function ThumbnailStrand({
 async function faceDataUrl(path: string): Promise<string | null> {
   let bitmap: ImageBitmap | undefined;
   try {
-    const url = (await materialFaceUrls([path]))[path];
+    const url = (await materialFaceUrls([path], "thumb"))[path];
     if (!url) return null;
     const res = await fetch(url);
     if (!res.ok) return null;
@@ -198,7 +198,8 @@ export async function saveDesignThumbnail(
     return null;
   }
   const file = new File([blob], "thumbnail.png", { type: "image/png" });
-  const path = await uploadOwnedPhoto(DESIGN_PHOTOS_BUCKET, designId, file);
+  // Already a small picture, so it gets no thumbnail of its own.
+  const path = await uploadOwnedPhoto(DESIGN_PHOTOS_BUCKET, designId, file, { thumbnail: false });
   try {
     await updateDesign(designId, { thumbnail_path: path });
   } catch (e) {
