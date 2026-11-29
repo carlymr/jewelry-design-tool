@@ -27,6 +27,7 @@ import BeadFilters from "@/components/BeadFilters";
 import SearchField from "@/components/SearchField";
 import MaterialDetailModal from "@/components/MaterialDetail";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
+import DesignPhotos from "@/components/DesignPhotos";
 import ImportQueueModal from "@/components/ImportQueueModal";
 import type { ImportQueueItem } from "@/lib/import-queue";
 import { etsyListingIds, type EtsyListingSummary } from "@/lib/etsy";
@@ -297,6 +298,11 @@ export default function DesignBoard({
   );
   // Display URLs for cabochon face photos (GRA-15), shared by the strand and palette.
   const faceUrls = useFaceUrls(materials.map((m) => m.face_path));
+  // The open design's photos of the finished piece (not its thumbnail).
+  const photoPaths = useMemo(
+    () => designs.find((d) => d.id === currentId)?.photo_paths ?? [],
+    [designs, currentId]
+  );
   const detailMaterial = detailId ? materialById.get(detailId) ?? null : null;
 
   // The bezel a placed cabochon sits in (GRA-29). A stale setting resolves
@@ -1764,6 +1770,9 @@ export default function DesignBoard({
           </button>
         </div>
       )}
+
+      {/* The piece's photos (GRA-62); nothing when the design has none. */}
+      <DesignPhotos paths={photoPaths} />
 
       {/* Strand board */}
       <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
