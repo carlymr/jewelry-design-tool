@@ -67,7 +67,10 @@ function ThumbnailStrand({
   const left = Math.min(0, ...items.map((it) => it.cx - reachX(it)));
   const right = Math.max(total, ...items.map((it) => it.cx + reachX(it)));
   const top = -(halfWidth + PAD_MM);
-  const height = drop + PAD_MM - top;
+  // Inline beads reach as far below the string as above it, so the bottom edge
+  // clears whichever goes lower: their lower halves or a hanging pendant.
+  const bottom = Math.max(halfWidth, drop) + PAD_MM;
+  const height = bottom - top;
   const width = right - left + PAD_MM * 2;
 
   return (
