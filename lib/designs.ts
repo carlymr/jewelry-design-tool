@@ -3,7 +3,13 @@ import { getUserId } from "./auth";
 import { deleteAllDesignPhotos } from "./design-photos";
 import type { Design, NewDesign } from "./types";
 
+// Writes still in flight. A field saved on blur (the board header's name and
+// status) can start as the owner clicks through to another page; that page's
+// read waits for them, so it never shows the value from before the write.
+const pendingWrites = new Set<Promise<unknown>>();
+
 export async function listDesigns(): Promise<Design[]> {
+  if (pendingWrites.size > 0) await Promise.allSettled([...pendingWrites]);
   const { data, error } = await getSupabase()
     .from("designs")
     .select("*")
@@ -25,18 +31,23 @@ export async function createDesign(design: NewDesign): Promise<Design> {
   return data;
 }
 
-export async function updateDesign(
-  id: string,
-  fields: Partial<NewDesign>
-): Promise<Design> {
-  const { data, error } = await getSupabase()
-    .from("designs")
-    .update(fields)
-    .eq("id", id)
-    .select()
-    .single();
-  if (error) throw new Error(error.message);
-  return data;
+export function updateDesign(id: string, fields: Partial<NewDesign>): Promise<Design> {
+  const write = (async () => {
+    const { data, error } = await getSupabase()
+      .from("designs")
+      .update(fields)
+      .eq("id", id)
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    return data as Design;
+  })();
+  pendingWrites.add(write);
+  write.then(
+    () => pendingWrites.delete(write),
+    () => pendingWrites.delete(write)
+  );
+  return write;
 }
 
 export async function deleteDesign(id: string): Promise<void> {

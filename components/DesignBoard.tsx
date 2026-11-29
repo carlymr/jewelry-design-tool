@@ -1260,19 +1260,25 @@ export default function DesignBoard({
 
   /** A saved design's rename goes straight to the row, leaving the strand's
    * unsaved edits alone; a new design's name is saved with its first Save. */
-  const renameDesign = async (next: string) => {
+  const renameDesign = async (next: string): Promise<"saved" | "pending"> => {
     if (!currentId) {
       setName(next);
       setDirty(true);
-      return;
+      return "pending";
     }
-    setError("");
+    // The board takes the new name before the write starts. Save writes the
+    // board's name too, and a Save clicked straight after editing (the click
+    // is what ends the edit) would otherwise send the old name and, landing
+    // second, undo the rename. The header shows the outcome, so no banner.
+    const previous = name;
+    setName(next);
     try {
       const saved = await updateDesign(currentId, { name: next });
-      setName(next);
       setDesigns((prev) => prev.map((d) => (d.id === saved.id ? { ...d, name: saved.name } : d)));
+      return "saved";
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to rename the design");
+      // Back to the saved name, unless the name has moved on since.
+      setName((cur) => (cur === next ? previous : cur));
       throw e;
     }
   };
