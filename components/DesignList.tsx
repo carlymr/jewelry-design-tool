@@ -29,8 +29,12 @@ import { DESIGN_STATUS_LABELS, type Design, type DesignStatus } from "@/lib/type
  * To review queue. */
 const TABS = [
   { id: "in-progress", label: "In progress", statuses: ["design", "construction"] },
-  { id: "finished", label: "Finished", statuses: ["finished", "listed", "keeping"] },
-  { id: "sold", label: "Sold", statuses: ["sold"] },
+  // Finished but unlisted pieces are the listing work, so they get a tab of
+  // their own rather than sharing one with pieces already on Etsy.
+  { id: "to-list", label: "To list", statuses: ["finished"] },
+  { id: "listed", label: "Listed", statuses: ["listed"] },
+  // Off the market either way: sold, or kept and not for sale (GRA-67).
+  { id: "sold", label: "Sold & kept", statuses: ["sold", "keeping"] },
   { id: "archived", label: "Archived", statuses: ["archived"] },
 ] as const satisfies readonly { id: string; label: string; statuses: readonly DesignStatus[] }[];
 type TabId = (typeof TABS)[number]["id"];
