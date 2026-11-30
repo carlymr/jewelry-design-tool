@@ -198,7 +198,7 @@ export async function uploadOwnedPhoto(
 // every photo, and a short-lived one did so on every visit after it lapsed.
 // Anything shown for longer than URL_MIN_LEFT_MS must ask again on a timer
 // (PHOTO_URL_REFRESH_MS), which keeps every URL in use valid. The stored URLs
-// work without a session, so signing out clears them (clearPhotoUrlCache).
+// work without a session, so they are cleared when the session ends (onAuthChange in lib/auth.ts).
 const URL_LIFETIME_S = 7 * 24 * 60 * 60;
 const URL_MIN_LEFT_MS = 24 * 60 * 60 * 1000;
 export const PHOTO_URL_REFRESH_MS = 60 * 60 * 1000;

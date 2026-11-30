@@ -13,6 +13,9 @@
 // of this run and never written anywhere. So it works only on a machine that
 // holds that token, and only ever points at localhost.
 //
+// A SUPABASE_ACCESS_TOKEN or NEXT_PUBLIC_SUPABASE_URL already exported in the
+// shell wins over the one in .env.local.
+//
 // The test account (TEST_EMAIL) is a separate user: row-level security keeps
 // it away from the owner's inventory, designs and Etsy connection. It is
 // created on first use. --email signs in as a real account with everything

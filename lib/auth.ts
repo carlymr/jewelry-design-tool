@@ -15,6 +15,10 @@ export function onAuthChange(
   callback: (session: Session | null) => void
 ): () => void {
   const { data } = getSupabase().auth.onAuthStateChange((_event, session) => {
+    // Signed photo URLs work without a session, so don't leave them behind
+    // when it ends, however it ends (the button, expiry, another tab).
+    // Imported here because photo-upload imports this module.
+    if (!session) void import("./photo-upload").then((m) => m.clearPhotoUrlCache());
     callback(session);
   });
   return () => data.subscription.unsubscribe();
@@ -31,9 +35,6 @@ export async function signInWithGoogle(): Promise<void> {
 
 export async function signOut(): Promise<void> {
   await getSupabase().auth.signOut();
-  // Signed photo URLs work without a session; don't leave them behind.
-  // Imported here because photo-upload imports this module.
-  (await import("./photo-upload")).clearPhotoUrlCache();
 }
 
 /** Current user's id, for stamping new rows until the DB default takes over. */
