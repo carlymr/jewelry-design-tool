@@ -24,6 +24,7 @@ import { faceUrlOf, useFaceUrls } from "@/lib/material-faces";
 import { colorFamilyOf, formatSizeMm, sizeBucketOf } from "@/lib/bead-visual";
 import { isGeneric } from "@/lib/generic-catalog";
 import { isFromLot, isLot, lotAllocation, lotPrice } from "@/lib/lots";
+import { tracksStock } from "@/lib/stock-use";
 import GenericBadge from "@/components/GenericBadge";
 import {
   CATEGORIES,
@@ -44,17 +45,22 @@ const EMPTY_FORM: NewMaterial = {
 
 interface Props {
   materials: Material[];
+  /** How many of each material designs have used up (GRA-70); null when the
+   * designs couldn't be read, so nothing is shown as left. */
+  used: Map<string, number> | null;
   loading: boolean;
   onChanged: () => Promise<void>;
 }
 
-export default function InventoryTable({ materials, loading, onChanged }: Props) {
+export default function InventoryTable({ materials, used, loading, onChanged }: Props) {
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("name");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [familyFilter, setFamilyFilter] = useState("");
   const [sizeFilter, setSizeFilter] = useState("");
+  // Only the materials designs use more of than stock records.
+  const [onlyShort, setOnlyShort] = useState(false);
   const [page, setPage] = useState(0);
   const [showAddForm, setShowAddForm] = useState(false);
   const [addForm, setAddForm] = useState<NewMaterial>(EMPTY_FORM);
@@ -79,6 +85,23 @@ export default function InventoryTable({ materials, loading, onChanged }: Props)
     return map;
   }, [materials]);
 
+  // What's left of a material once designs are counted; null where stock
+  // isn't tracked (generics, lots) or the designs couldn't be read.
+  const leftOf = (m: Material) =>
+    used && tracksStock(m) ? m.quantity - (used.get(m.id) ?? 0) : null;
+  // Less than none left means the stock was miscounted.
+  const shortCount = useMemo(
+    () =>
+      used
+        ? materials.filter((m) => tracksStock(m) && m.quantity < (used.get(m.id) ?? 0)).length
+        : 0,
+    [materials, used]
+  );
+  // The filter's button goes with the banner, so the filter can't outlast it.
+  useEffect(() => {
+    if (shortCount === 0) setOnlyShort(false);
+  }, [shortCount]);
+
   // Only offer types the inventory actually holds, so no choice comes back empty.
   const categoryOptions = useMemo(() => presentCategories(materials), [materials]);
 
@@ -93,7 +116,8 @@ export default function InventoryTable({ materials, loading, onChanged }: Props)
       )
       .filter((m) => !categoryFilter || m.category === categoryFilter)
       .filter((m) => !familyFilter || colorFamilyOf(m.visual) === familyFilter)
-      .filter((m) => !sizeFilter || sizeBucketOf(m.visual) === sizeFilter);
+      .filter((m) => !sizeFilter || sizeBucketOf(m.visual) === sizeFilter)
+      .filter((m) => !onlyShort || (leftOf(m) ?? 0) < 0);
     return [...filtered].sort((a, b) => {
       const av = a[sortBy];
       const bv = b[sortBy];
@@ -103,11 +127,12 @@ export default function InventoryTable({ materials, loading, onChanged }: Props)
           : String(av).toLowerCase().localeCompare(String(bv).toLowerCase());
       return sortOrder === "asc" ? cmp : -cmp;
     });
-  }, [materials, searchTerm, categoryFilter, familyFilter, sizeFilter, sortBy, sortOrder]);
+    // leftOf reads only `used`, which is listed.
+  }, [materials, used, onlyShort, searchTerm, categoryFilter, familyFilter, sizeFilter, sortBy, sortOrder]);
 
   useEffect(() => {
     setPage(0);
-  }, [searchTerm, categoryFilter, familyFilter, sizeFilter]);
+  }, [searchTerm, categoryFilter, familyFilter, sizeFilter, onlyShort]);
 
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
@@ -387,6 +412,23 @@ export default function InventoryTable({ materials, loading, onChanged }: Props)
         />
       </div>
 
+      {shortCount > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
+          <span className="flex-1 min-w-0">
+            {shortCount === 1
+              ? "1 material is used in designs more times than its stock records."
+              : `${shortCount} materials are used in designs more times than their stock records.`}{" "}
+            Recount and correct the stock.
+          </span>
+          <button
+            onClick={() => setOnlyShort(!onlyShort)}
+            className="px-2 py-1 bg-white border border-red-300 rounded-md hover:bg-red-100"
+          >
+            {onlyShort ? "Show all materials" : shortCount === 1 ? "Show it" : "Show them"}
+          </button>
+        </div>
+      )}
+
       <div className="bg-gray-100 border-b-2 border-gray-200 p-3 rounded-t-lg hidden md:grid grid-cols-12 gap-3 text-sm font-medium text-gray-700">
         <button
           className="col-span-4 text-left cursor-pointer hover:text-purple-600"
@@ -412,6 +454,7 @@ export default function InventoryTable({ materials, loading, onChanged }: Props)
           onClick={() => toggleSort("quantity")}
         >
           In Stock{sortIndicator("quantity")}
+          <span className="font-normal text-gray-500"> · left</span>
         </button>
         <div className="col-span-2 text-center">Actions</div>
       </div>
@@ -487,7 +530,7 @@ export default function InventoryTable({ materials, loading, onChanged }: Props)
               <div className="hidden md:block col-span-1 text-sm text-gray-600">
                 {material.unit_type}
               </div>
-              <div className="col-span-4 md:col-span-2 flex items-center gap-1">
+              <div className="col-span-4 md:col-span-2 flex flex-wrap md:flex-nowrap items-center gap-1">
                 <span className="md:hidden text-xs text-gray-500">Stock</span>
                 {isGeneric(material) ? (
                   <span className="text-sm text-gray-400" title="Generics aren't stock-tracked">
@@ -503,6 +546,7 @@ export default function InventoryTable({ materials, loading, onChanged }: Props)
                     left
                   </span>
                 ) : (
+                <>
                 <input
                   // Remount when quantity changes elsewhere (row editing) — an
                   // uncontrolled input would otherwise show, and write back, a
@@ -516,8 +560,32 @@ export default function InventoryTable({ materials, loading, onChanged }: Props)
                       handleStockChange(material.id, e.target.value);
                     }
                   }}
-                  className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-purple-500 focus:border-purple-500"
+                  className="w-full min-w-0 px-2 py-1 text-sm border border-gray-300 rounded focus:ring-purple-500 focus:border-purple-500"
                 />
+                {(() => {
+                  const left = leftOf(material);
+                  if (left === null) return null;
+                  const usedHere = used?.get(material.id) ?? 0;
+                  return (
+                    <span
+                      className={`shrink-0 whitespace-nowrap text-xs px-1.5 py-0.5 rounded ${
+                        left < 0
+                          ? "bg-red-100 border border-red-300 text-red-800 font-semibold"
+                          : left === 0
+                            ? "text-amber-700"
+                            : "text-gray-600"
+                      }`}
+                      title={
+                        left < 0
+                          ? `Designs use ${usedHere} but stock records ${material.quantity}: recount and correct the stock`
+                          : `${usedHere} used in designs that are being made, finished, listed, kept or sold`
+                      }
+                    >
+                      {left} left
+                    </span>
+                  );
+                })()}
+                </>
                 )}
               </div>
               <div className="col-span-12 md:col-span-2 flex justify-end md:justify-center items-center gap-1">

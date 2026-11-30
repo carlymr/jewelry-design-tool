@@ -1,6 +1,6 @@
 import { apiHeaders } from "./auth";
 import type { BeadVisual } from "./bead-visual";
-import { GENERIC_CATALOG, isGeneric } from "./generic-catalog";
+import { GENERIC_CATALOG } from "./generic-catalog";
 import {
   addMaterials,
   ensureGenericMaterial,
@@ -8,7 +8,8 @@ import {
   specifyFromLot,
   updateMaterial,
 } from "./materials";
-import { createDesign, updateDesign } from "./designs";
+import { createDesign, listDesigns, updateDesign } from "./designs";
+import { tracksStock, usedByDesigns } from "./stock-use";
 import { uploadDesignPhoto } from "./design-photos";
 import { uploadForProcessing } from "./photo-upload";
 import type { IdentifyMaterial, IdentifyRequest, IdentifyResult } from "./identify";
@@ -232,12 +233,15 @@ export function beadsFromPlan(
 }
 
 /** Raises the stock of any inventory material the design uses more of than is
- * recorded. The piece exists, so there are at least that many; without this an
- * imported design warns that it needs more than the inventory holds. Stock is
- * only ever raised, to what this one design uses, and never lowered. Generic
- * catalog items and lots aren't stock-counted, so they're left alone.
- * `materials` is the inventory as it was before the import: rows the import
- * just created aren't in it, and already have their count. */
+ * left. The piece exists, and so do the other pieces made from the same
+ * material, so there are at least as many as they use between them (GRA-70);
+ * without this an imported design warns that it needs more than the inventory
+ * holds, or leaves the material showing less than none remaining. Stock is
+ * only ever raised, and never lowered. Generic catalog items and lots aren't
+ * stock-counted, so they're left alone. Call it before the design is created,
+ * so the design isn't among those already counted. `materials` is the
+ * inventory as it was before the import: rows the import just created aren't
+ * in it, and already have their count. */
 export async function raiseStockToUse(
   plan: ReviewPlan,
   resolved: ResolvedMap,
@@ -250,10 +254,12 @@ export async function raiseStockToUse(
     need.set(b.material_id, (need.get(b.material_id) ?? 0) + 1);
   }
   const byId = new Map(materials.map((m) => [m.id, m]));
+  const usedElsewhere = usedByDesigns(await listDesigns(), byId);
   for (const [id, count] of need) {
     const m = byId.get(id);
-    if (!m || isGeneric(m) || m.is_lot) continue;
-    if (count > m.quantity) await updateMaterial(id, { quantity: count });
+    if (!tracksStock(m)) continue;
+    const total = count + (usedElsewhere.get(id) ?? 0);
+    if (total > m.quantity) await updateMaterial(id, { quantity: total });
   }
 }
 
