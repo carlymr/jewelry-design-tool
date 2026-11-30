@@ -6,8 +6,9 @@ import { Plus, Trash2 } from "lucide-react";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
 import { etsyListingIds, type EtsyListingSummary } from "@/lib/etsy";
 import { listDesigns } from "@/lib/designs";
-import { designPhotoUrls } from "@/lib/design-photos";
+import { DESIGN_PHOTOS_BUCKET } from "@/lib/design-photos";
 import { PHOTO_URL_REFRESH_MS } from "@/lib/photo-upload";
+import { useOwnedPhotoUrls } from "@/lib/photo-urls";
 import {
   identifyQueueItem,
   listImportQueue,
@@ -47,7 +48,6 @@ const TAB_KEY = "design-list-tab";
 export default function DesignList() {
   const [designs, setDesigns] = useState<Design[] | null>(null);
   const [queue, setQueue] = useState<ImportQueueItem[] | null>(null);
-  const [thumbs, setThumbs] = useState<Record<string, string>>({});
   // First-photo pictures for the To review rows, keyed by queue item id.
   const [queueThumbs, setQueueThumbs] = useState<Record<string, string>>({});
   // The selected tab rides in the URL (?tab=), so Back from a design's editor
@@ -195,19 +195,13 @@ export default function DesignList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queueKey]);
 
-  // Signed display URLs for the pictures, refreshed on a timer.
-  const picturePaths = (designs ?? []).flatMap((d) => (d.thumbnail_path ? [d.thumbnail_path] : []));
-  const picturesKey = picturePaths.join("|");
-  useEffect(() => {
-    if (!picturesKey) return;
-    const refresh = () =>
-      designPhotoUrls(picturesKey.split("|"))
-        .then(setThumbs)
-        .catch(() => {}); // cards still work without pictures
-    refresh();
-    const timer = setInterval(refresh, PHOTO_URL_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [picturesKey]);
+  // Signed display URLs for the pictures. They are already small and have no
+  // thumbnail of their own, so they are asked for at full size.
+  const thumbs =
+    useOwnedPhotoUrls(
+      DESIGN_PHOTOS_BUCKET,
+      (designs ?? []).map((d) => d.thumbnail_path)
+    ) ?? NO_URLS;
 
   const loaded = designs !== null && queue !== null;
   const inStatus = (status: DesignStatus) => (designs ?? []).filter((d) => d.status === status);
@@ -394,6 +388,8 @@ export default function DesignList() {
     </main>
   );
 }
+
+const NO_URLS: Record<string, string> = {};
 
 function Grid({ designs, thumbs }: { designs: Design[]; thumbs: Record<string, string> }) {
   return (

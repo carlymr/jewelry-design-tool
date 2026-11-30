@@ -3,6 +3,7 @@
 //
 //   node scripts/dev-login.mjs                  sign in as the test account
 //   node scripts/dev-login.mjs --email you@…    sign in as an existing account
+//                                               (refused if there is none)
 //   node scripts/dev-login.mjs --port 3001      when the dev server isn't on 3000
 //
 // Prints a one-time link (valid for an hour) that signs the browser that opens
@@ -12,12 +13,13 @@
 // of this run and never written anywhere. So it works only on a machine that
 // holds that token, and only ever points at localhost.
 //
+// A SUPABASE_ACCESS_TOKEN or NEXT_PUBLIC_SUPABASE_URL already exported in the
+// shell wins over the one in .env.local.
+//
 // The test account (TEST_EMAIL) is a separate user: row-level security keeps
 // it away from the owner's inventory, designs and Etsy connection. It is
 // created on first use. --email signs in as a real account with everything
 // that account can do, so use it deliberately.
-
-import { readFileSync } from "node:fs";
 
 const TEST_EMAIL = "dev-test@example.com";
 
@@ -34,29 +36,18 @@ function arg(name) {
   return value;
 }
 
-function readEnv(file) {
-  let text;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch {
-    fail(`Can't read ${file}. Run this from the repository root.`);
-  }
-  const env = {};
-  for (const line of text.split("\n")) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m) env[m[1]] = m[2].replace(/^(["'])(.*)\1$/, "$2");
-  }
-  return env;
+try {
+  process.loadEnvFile(".env.local");
+} catch {
+  fail("Can't read .env.local. Run this from the repository root.");
 }
-
-const env = readEnv(".env.local");
-const url = env.NEXT_PUBLIC_SUPABASE_URL;
-const accessToken = env.SUPABASE_ACCESS_TOKEN;
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const accessToken = process.env.SUPABASE_ACCESS_TOKEN;
 if (!url || !accessToken) {
   fail("Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_ACCESS_TOKEN in .env.local.");
 }
 const ref = new URL(url).hostname.split(".")[0];
-const email = arg("--email") ?? TEST_EMAIL;
+const email = (arg("--email") ?? TEST_EMAIL).toLowerCase();
 const port = Number(arg("--port") ?? 3000);
 if (!Number.isInteger(port) || port < 1) fail("--port must be a port number.");
 const redirectTo = `http://localhost:${port}/`;
@@ -71,13 +62,13 @@ if (!serviceKey) fail("The project has no service_role key to sign with.");
 
 const admin = (path, body) =>
   fetch(`${url}/auth/v1/admin/${path}`, {
-    method: "POST",
+    method: body ? "POST" : "GET",
     headers: {
       apikey: serviceKey,
       Authorization: `Bearer ${serviceKey}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(body),
+    body: body && JSON.stringify(body),
   });
 
 if (email === TEST_EMAIL) {
@@ -86,6 +77,15 @@ if (email === TEST_EMAIL) {
   if (!res.ok && res.status !== 422) {
     fail(`Couldn't create the test account (${res.status}): ${await res.text()}`);
   }
+}
+
+// Asking for a link to an unknown address would sign it up, so a mistyped
+// --email would quietly create an account. Only sign in to one that exists.
+const usersRes = await admin("users?per_page=1000");
+if (!usersRes.ok) fail(`Couldn't list the project's accounts (${usersRes.status}).`);
+const { users = [] } = await usersRes.json();
+if (!users.some((u) => u.email?.toLowerCase() === email)) {
+  fail(`No account with the address ${email}. Check the spelling.`);
 }
 
 const linkRes = await admin("generate_link", { type: "magiclink", email, redirect_to: redirectTo });

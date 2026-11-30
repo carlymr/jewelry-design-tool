@@ -19,7 +19,7 @@ export const DESIGN_PHOTOS_BUCKET = "design-photos";
 export const uploadDesignPhoto = (designId: string, file: File) =>
   uploadOwnedPhoto(DESIGN_PHOTOS_BUCKET, designId, file);
 
-/** Short-lived display URLs, keyed by path. Missing objects are left out. */
+/** Signed display URLs, keyed by path. Missing objects are left out. */
 export const designPhotoUrls = (paths: string[], size: PhotoSize = "full") =>
   ownedPhotoUrls(DESIGN_PHOTOS_BUCKET, paths, size);
 

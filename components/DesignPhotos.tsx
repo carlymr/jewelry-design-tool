@@ -14,11 +14,14 @@ export default function DesignPhotos({ paths }: { paths: string[] }) {
   // only downloaded when one is opened). Null until the first load settles.
   const urls = useOwnedPhotoUrls(DESIGN_PHOTOS_BUCKET, paths, "thumb");
   const fullUrls = useOwnedPhotoUrls(DESIGN_PHOTOS_BUCKET, paths, "full");
-  const [zoomed, setZoomed] = useState<number | null>(null);
+  const [zoomed, setZoomed] = useState<string | null>(null);
 
   // In the design's own order (first is primary), skipping any that are gone.
   const shown = urls ? paths.filter((p) => urls[p]) : paths;
-  const photos = urls ? shown.map((p) => fullUrls?.[p] ?? urls[p]) : [];
+  // The lightbox only ever shows originals: a photo opens once its full-size
+  // URL is in, never as a stretched thumbnail.
+  const openable = shown.filter((p) => fullUrls?.[p]);
+  const zoomedIndex = zoomed ? openable.indexOf(zoomed) : -1;
   if (shown.length === 0) return null;
 
   return (
@@ -29,7 +32,8 @@ export default function DesignPhotos({ paths }: { paths: string[] }) {
           <button
             key={path}
             type="button"
-            onClick={() => setZoomed(i)}
+            onClick={() => setZoomed(path)}
+            disabled={!fullUrls?.[path]}
             title="View at full size"
             aria-label={`View photo ${i + 1} of ${shown.length} at full size`}
             className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
@@ -48,8 +52,12 @@ export default function DesignPhotos({ paths }: { paths: string[] }) {
           />
         )
       )}
-      {zoomed !== null && photos[zoomed] && (
-        <PhotoLightbox photos={photos} index={zoomed} onChange={setZoomed} />
+      {zoomedIndex >= 0 && (
+        <PhotoLightbox
+          photos={openable.map((p) => fullUrls![p])}
+          index={zoomedIndex}
+          onChange={(next) => setZoomed(next === null ? null : openable[next])}
+        />
       )}
     </div>
   );

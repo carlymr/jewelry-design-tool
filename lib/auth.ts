@@ -15,6 +15,10 @@ export function onAuthChange(
   callback: (session: Session | null) => void
 ): () => void {
   const { data } = getSupabase().auth.onAuthStateChange((_event, session) => {
+    // Signed photo URLs work without a session, so don't leave them behind
+    // when it ends, however it ends (the button, expiry, another tab).
+    // Imported here because photo-upload imports this module.
+    if (!session) void import("./photo-upload").then((m) => m.clearPhotoUrlCache());
     callback(session);
   });
   return () => data.subscription.unsubscribe();

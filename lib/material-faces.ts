@@ -26,7 +26,7 @@ export interface FaceImage {
 export const uploadMaterialFace = (materialId: string, file: File) =>
   uploadOwnedPhoto(MATERIAL_FACES_BUCKET, materialId, file);
 
-/** Short-lived display URLs, keyed by path. Missing objects are left out. */
+/** Signed display URLs, keyed by path. Missing objects are left out. */
 export const materialFaceUrls = (paths: string[], size: PhotoSize = "full") =>
   ownedPhotoUrls(MATERIAL_FACES_BUCKET, paths, size);
 
