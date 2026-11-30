@@ -82,7 +82,10 @@ const fieldsOf = (p: PackageFields): PackageFields => ({
   dimensions_unit: p.dimensions_unit,
 });
 
-/** The package Etsy needs, or null while any number is missing or not positive. */
+/** The package Etsy needs, or null while any number is missing or not positive.
+ * The three sizes are sent longest first whatever order they were typed in:
+ * with calculated shipping Etsy refuses a package whose length isn't its
+ * largest dimension (as "Invalid Shipping Data"). */
 export function toPackage(fields: PackageFields | null | undefined): Package | null {
   if (!fields) return null;
   const [weight, length, width, height] = [
@@ -92,12 +95,13 @@ export function toPackage(fields: PackageFields | null | undefined): Package | n
     fields.height,
   ].map(Number);
   if (![weight, length, width, height].every((n) => Number.isFinite(n) && n > 0)) return null;
+  const [longest, middle, shortest] = [length, width, height].sort((a, b) => b - a);
   return {
     item_weight: weight,
     item_weight_unit: fields.weight_unit,
-    item_length: length,
-    item_width: width,
-    item_height: height,
+    item_length: longest,
+    item_width: middle,
+    item_height: shortest,
     item_dimensions_unit: fields.dimensions_unit,
   };
 }
@@ -115,18 +119,20 @@ const grams = (value: number, unit: string) => value * (GRAMS[unit] ?? NaN);
  * not as typed, since Etsy may report 0.25 lb for what was sent as 4 oz. */
 export function samePackage(listed: ListedPackage, mine: Package): boolean {
   const close = (a: number, b: number) => Math.abs(a - b) <= 0.005 * Math.max(a, b);
-  const mm = (value: number | null, unit: string | null) => (value ?? NaN) * (MM[unit ?? ""] ?? NaN);
+  const sizes = (p: ListedPackage) =>
+    [p.item_length, p.item_width, p.item_height]
+      .map((value) => (value ?? NaN) * (MM[p.item_dimensions_unit ?? ""] ?? NaN))
+      .sort((a, b) => b - a);
+  const theirs = sizes(listed);
+  const ours = sizes(mine);
   return (
     close(
       grams(listed.item_weight ?? NaN, listed.item_weight_unit ?? ""),
       grams(mine.item_weight, mine.item_weight_unit)
     ) &&
-    (["item_length", "item_width", "item_height"] as const).every((dim) =>
-      close(
-        mm(listed[dim], listed.item_dimensions_unit),
-        mm(mine[dim], mine.item_dimensions_unit)
-      )
-    )
+    // Longest to shortest on both sides: which side of a box is called its
+    // length is arbitrary.
+    theirs.every((size, i) => close(size, ours[i]))
   );
 }
 
