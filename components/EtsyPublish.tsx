@@ -236,7 +236,9 @@ export default function EtsyPublish({
     setResult(null);
     updateSettings({
       [categoryKey]: form.category,
-      [sectionKey]: form.section,
+      // Only when the picker was shown: a failed sections read leaves the
+      // list empty, and that mustn't erase the remembered choice.
+      ...(shop.sections.length > 0 ? { [sectionKey]: form.section } : {}),
       etsy_shipping_profile_id: form.shipping,
       etsy_processing_profile_id: form.processing,
       etsy_return_policy_id: form.returns,

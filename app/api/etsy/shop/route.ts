@@ -10,7 +10,7 @@ import type { EtsyShopInfo } from "@/lib/etsy";
 
 // GET: whether the caller has connected an Etsy shop, plus the choices the
 // publish form needs from it (shipping and processing profiles, return
-// policies, jewelry categories). DELETE: disconnect.
+// policies, shop sections, jewelry categories). DELETE: disconnect.
 
 interface Paged<T> {
   results: T[];
