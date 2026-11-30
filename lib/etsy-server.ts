@@ -73,10 +73,21 @@ export function pkcePair(): { verifier: string; challenge: string } {
 // --- Etsy HTTP ---
 
 async function etsyErrorFrom(res: Response): Promise<EtsyError> {
-  const body = (await res.json().catch(() => null)) as
-    | { error?: string; error_description?: string }
-    | null;
-  const detail = body?.error_description || body?.error || res.statusText;
+  // Etsy usually answers with { error }, but not always: when it doesn't, its
+  // own words are still the only clue to what it refused, so they're passed on
+  // (shortened) in place of the bare status text.
+  const text = await res.text().catch(() => "");
+  let body: { error?: unknown; error_description?: unknown } | null = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Not JSON; the raw text is used below.
+  }
+  const said = body?.error_description || body?.error;
+  const detail =
+    (typeof said === "string" ? said : said ? JSON.stringify(said) : "") ||
+    text.replace(/\s+/g, " ").trim().slice(0, 500) ||
+    res.statusText;
   // Keeps Etsy's status: the token flow checks it for a revoked grant, and
   // etsyErrorResponse passes 4xx through so the client knows nothing was
   // created.
