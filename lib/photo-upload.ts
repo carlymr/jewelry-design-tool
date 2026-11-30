@@ -145,6 +145,10 @@ export const uploadPhoto = (file: File) => uploadForProcessing(file);
 // whose thumbnail upload failed) is shown at full size once and repaired in
 // the background, so there is nothing to backfill by hand.
 
+// A kept photo's path is a fresh uuid and its file is never rewritten, so the
+// browser may hold on to it for as long as it likes.
+const PHOTO_CACHE_CONTROL = "31536000";
+
 /** Long side of a thumbnail: enough for a cabochon drawn on the board at 2x. */
 const THUMB_MAX_PX = 512;
 const THUMB_SUFFIX = ".thumb.jpg";
@@ -161,7 +165,7 @@ async function uploadThumbnail(bucket: string, path: string, source: Blob): Prom
   const thumb = await scaleToJpeg(source, THUMB_MAX_PX, 0.8);
   const { error } = await getSupabase()
     .storage.from(bucket)
-    .upload(thumbPathOf(path), thumb, { contentType: "image/jpeg" });
+    .upload(thumbPathOf(path), thumb, { contentType: "image/jpeg", cacheControl: PHOTO_CACHE_CONTROL });
   // Already there (two tabs repairing the same photo) is as good as done.
   if (error && !/exists|duplicate/i.test(error.message)) throw new Error(error.message);
 }
@@ -182,20 +186,22 @@ export async function uploadOwnedPhoto(
   const path = `${userId}/${folder}/${crypto.randomUUID()}.${extensionForMediaType(mediaType)}`;
   const { error } = await getSupabase()
     .storage.from(bucket)
-    .upload(path, blob, { contentType: mediaType });
+    .upload(path, blob, { contentType: mediaType, cacheControl: PHOTO_CACHE_CONTROL });
   if (error) throw new Error(`Upload failed: ${error.message}`);
   if (opts.thumbnail !== false) await uploadThumbnail(bucket, path, blob).catch(() => {});
   return path;
 }
 
-// Signed URLs. They last an hour and are reused until they have less than
+// Signed URLs. They last a week and are reused until they have less than
 // URL_MIN_LEFT_MS to run, across page loads (localStorage): a fresh signature
 // is a new address to the browser, so signing on every load re-downloaded
-// every photo. Anything shown for longer than that must ask again on a timer
-// (PHOTO_URL_REFRESH_MS), which keeps every URL in use valid.
-const URL_LIFETIME_S = 60 * 60;
-const URL_MIN_LEFT_MS = 20 * 60 * 1000;
-export const PHOTO_URL_REFRESH_MS = 15 * 60 * 1000;
+// every photo, and a short-lived one did so on every visit after it lapsed.
+// Anything shown for longer than URL_MIN_LEFT_MS must ask again on a timer
+// (PHOTO_URL_REFRESH_MS), which keeps every URL in use valid. The stored URLs
+// work without a session, so signing out clears them (clearPhotoUrlCache).
+const URL_LIFETIME_S = 7 * 24 * 60 * 60;
+const URL_MIN_LEFT_MS = 24 * 60 * 60 * 1000;
+export const PHOTO_URL_REFRESH_MS = 60 * 60 * 1000;
 const URL_CACHE_KEY = "photo-urls-v1";
 
 type UrlCache = Record<string, [url: string, expires: number]>;
@@ -229,6 +235,16 @@ function saveUrlCache(): void {
   }
 }
 
+/** Forget every signed URL, in memory and in localStorage. */
+export function clearPhotoUrlCache(): void {
+  urlCache = {};
+  try {
+    localStorage.removeItem(URL_CACHE_KEY);
+  } catch {
+    // No storage: there was nothing kept.
+  }
+}
+
 /** Signed URLs for exactly these storage paths, from the cache where it can.
  * Missing objects are left out. */
 async function signPaths(bucket: string, paths: string[]): Promise<Record<string, string>> {
@@ -257,7 +273,7 @@ async function signPaths(bucket: string, paths: string[]): Promise<Record<string
   return urls;
 }
 
-/** Short-lived display URLs, keyed by the photo's path. Missing objects are
+/** Signed display URLs, keyed by the photo's path. Missing objects are
  * left out. `thumb` gives each photo's thumbnail; a photo that has none yet
  * gets its full-size URL instead, and its thumbnail is made in the
  * background for next time. */
