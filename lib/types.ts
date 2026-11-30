@@ -36,6 +36,13 @@ export interface MaterialSource {
   line_price: number;
   /** Receipt page the line appears on (1-based), when known. */
   page: number | null;
+  /** Set when this order restocked a row that already had stock from an
+   * earlier one: what the row held before this order was added, so importing
+   * the same receipt again rebuilds the count instead of replacing it. */
+  prior_quantity?: number;
+  /** A restocked lot's rate before this order, kept with `prior_quantity` so
+   * quantity × unit_cost stays what was paid across both parcels. */
+  prior_unit_cost?: number;
 }
 
 /** One receipt: the order it documents and where the file is archived. */
