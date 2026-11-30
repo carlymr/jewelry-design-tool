@@ -97,7 +97,10 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
         : 0,
     [materials, used]
   );
-  const shortOnly = onlyShort && shortCount > 0;
+  // The filter's button goes with the banner, so the filter can't outlast it.
+  useEffect(() => {
+    if (shortCount === 0) setOnlyShort(false);
+  }, [shortCount]);
 
   // Only offer types the inventory actually holds, so no choice comes back empty.
   const categoryOptions = useMemo(() => presentCategories(materials), [materials]);
@@ -114,7 +117,7 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
       .filter((m) => !categoryFilter || m.category === categoryFilter)
       .filter((m) => !familyFilter || colorFamilyOf(m.visual) === familyFilter)
       .filter((m) => !sizeFilter || sizeBucketOf(m.visual) === sizeFilter)
-      .filter((m) => !shortOnly || (leftOf(m) ?? 0) < 0);
+      .filter((m) => !onlyShort || (leftOf(m) ?? 0) < 0);
     return [...filtered].sort((a, b) => {
       const av = a[sortBy];
       const bv = b[sortBy];
@@ -125,11 +128,11 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
       return sortOrder === "asc" ? cmp : -cmp;
     });
     // leftOf reads only `used`, which is listed.
-  }, [materials, used, shortOnly, searchTerm, categoryFilter, familyFilter, sizeFilter, sortBy, sortOrder]);
+  }, [materials, used, onlyShort, searchTerm, categoryFilter, familyFilter, sizeFilter, sortBy, sortOrder]);
 
   useEffect(() => {
     setPage(0);
-  }, [searchTerm, categoryFilter, familyFilter, sizeFilter, shortOnly]);
+  }, [searchTerm, categoryFilter, familyFilter, sizeFilter, onlyShort]);
 
   const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
@@ -527,7 +530,7 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
               <div className="hidden md:block col-span-1 text-sm text-gray-600">
                 {material.unit_type}
               </div>
-              <div className="col-span-4 md:col-span-2 flex items-center gap-1">
+              <div className="col-span-4 md:col-span-2 flex flex-wrap md:flex-nowrap items-center gap-1">
                 <span className="md:hidden text-xs text-gray-500">Stock</span>
                 {isGeneric(material) ? (
                   <span className="text-sm text-gray-400" title="Generics aren't stock-tracked">

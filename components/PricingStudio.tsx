@@ -41,7 +41,8 @@ import {
   uploadDesignPhoto,
 } from "@/lib/design-photos";
 import { useOwnedPhotoUrls } from "@/lib/photo-urls";
-import { advanceMm, resolveMount } from "@/lib/bezel-fit";
+import { advanceMm } from "@/lib/bezel-fit";
+import { strandUse } from "@/lib/stock-use";
 import { faceUrlOf, useFaceUrls } from "@/lib/material-faces";
 import {
   loadPricingSettings,
@@ -554,16 +555,9 @@ export default function PricingStudio({ materials, designId }: Props) {
   // --- materials usage derived from the actual design ---
   const beadUsage = useMemo(() => {
     if (!design) return [];
-    const counts = new Map<string, number>();
-    const add = (id: string) => counts.set(id, (counts.get(id) ?? 0) + 1);
-    for (const b of design.beads ?? []) {
-      add(b.material_id);
-      // A cabochon's bezel setting (GRA-29) or bail (GRA-61) is used material
-      // like any other; the shared resolver drops a stale one exactly as the
-      // board does.
-      const mount = resolveMount(b, materialById);
-      if (mount) add(mount.id);
-    }
+    // The board's own count: a cabochon's bezel setting (GRA-29) or bail
+    // (GRA-61) is used material like any other, and a stale one is dropped.
+    const counts = strandUse(design.beads ?? [], materialById);
     return Array.from(counts, ([materialId, count]) => {
       const material = materialById.get(materialId) ?? null;
       return {

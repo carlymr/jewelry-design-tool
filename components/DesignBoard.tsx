@@ -184,6 +184,8 @@ export default function DesignBoard({
 
   // --- design state (working copy) ---
   const [designs, setDesigns] = useState<Design[]>([]);
+  // Until the list is in, what other designs used isn't known.
+  const [designsLoaded, setDesignsLoaded] = useState(false);
   const [currentId, setCurrentId] = useState<string | null>(null);
   // Pins are scoped per design on top of that (see PINS_KEY).
   const pinsKeyFor = (designId: string | null) =>
@@ -427,6 +429,7 @@ export default function DesignBoard({
     listDesigns()
       .then((list) => {
         setDesigns(list);
+        setDesignsLoaded(true);
         // Opening a design from the list shows its saved copy, unless the
         // unsaved draft of that same design is already on the board.
         // A design handed over from the import is already on the board.
@@ -514,6 +517,8 @@ export default function DesignBoard({
     (m: Material) => m.quantity - (usedElsewhere.get(m.id) ?? 0),
     [usedElsewhere]
   );
+  /** What's left once this strand is counted too. */
+  const leftOf = (m: Material) => availableOf(m) - (strandCounts.get(m.id) ?? 0);
 
   // Replace mode only means something while its material is still on the
   // strand. Once the last one is removed the id is cleared outright, so the
@@ -559,7 +564,8 @@ export default function DesignBoard({
       .filter((m) => !familyFilter || colorFamilyOf(m.visual) === familyFilter)
       .filter((m) => !sizeFilter || sizeBucketOf(m.visual) === sizeFilter)
       .sort((a, b) => a.name.localeCompare(b.name));
-    const usedUp = (m: Material) => tracksStock(m) && availableOf(m) <= 0;
+    // Nothing is hidden before the designs load: every count would be too high.
+    const usedUp = (m: Material) => designsLoaded && tracksStock(m) && availableOf(m) <= 0;
     return {
       palette: showUsedUp ? matching : matching.filter((m) => !usedUp(m)),
       usedUpCount: matching.filter(usedUp).length,
@@ -573,6 +579,7 @@ export default function DesignBoard({
     sizeFilter,
     showUsedUp,
     availableOf,
+    designsLoaded,
   ]);
 
   // --- derived strand geometry ---
@@ -1588,7 +1595,7 @@ export default function DesignBoard({
     const isSource = replacing?.id === m.id;
     // What's left once this strand and the other designs are counted.
     const usedOther = usedElsewhere.get(m.id) ?? 0;
-    const left = m.quantity - usedOther - onStrandCount;
+    const left = leftOf(m);
     return (
       <div
         key={m.id}
@@ -1992,7 +1999,7 @@ export default function DesignBoard({
                         <span className="min-w-0">
                           <span className="block text-sm text-gray-900 truncate">{m.name}</span>
                           <span className="block text-xs text-gray-500">
-                            {isGeneric(m) ? "generic" : `${m.quantity} in stock`}
+                            {isGeneric(m) ? "generic" : `${leftOf(m)} left`}
                           </span>
                         </span>
                       </button>
@@ -2038,7 +2045,9 @@ export default function DesignBoard({
                         </span>
                         <span className="min-w-0">
                           <span className="block text-sm text-gray-900 truncate">{s.name}</span>
-                          <span className="block text-xs text-gray-500">{s.quantity} in stock</span>
+                          <span className="block text-xs text-gray-500">
+                            {isGeneric(s) ? "generic" : `${leftOf(s)} left`}
+                          </span>
                         </span>
                       </button>
                     ))

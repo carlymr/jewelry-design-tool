@@ -1,6 +1,6 @@
 import { apiHeaders } from "./auth";
 import type { BeadVisual } from "./bead-visual";
-import { GENERIC_CATALOG, isGeneric } from "./generic-catalog";
+import { GENERIC_CATALOG } from "./generic-catalog";
 import {
   addMaterials,
   ensureGenericMaterial,

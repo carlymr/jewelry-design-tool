@@ -12,7 +12,8 @@ export default function InventoryPage() {
   const { materials, loading, loadError, refresh } = useMaterials();
   // Designs are read once for what they've used up (GRA-70); nothing on this
   // page changes them.
-  const [designs, setDesigns] = useState<Design[]>([]);
+  // Null until they load, so no row shows its whole stock as what's left.
+  const [designs, setDesigns] = useState<Design[] | null>(null);
   const [designsError, setDesignsError] = useState("");
   useEffect(() => {
     listDesigns()
@@ -23,8 +24,8 @@ export default function InventoryPage() {
   }, []);
   const used = useMemo(
     () =>
-      designsError ? null : usedByDesigns(designs, new Map(materials.map((m) => [m.id, m]))),
-    [designs, designsError, materials]
+      designs ? usedByDesigns(designs, new Map(materials.map((m) => [m.id, m]))) : null,
+    [designs, materials]
   );
 
   return (
