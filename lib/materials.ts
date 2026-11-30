@@ -200,7 +200,10 @@ export async function ensureGenericMaterial(entry: GenericEntry): Promise<Materi
   return existing.data;
 }
 
-type Candidate = Pick<Material, "id" | "name" | "quantity" | "order_id" | "visual" | "source">;
+type Candidate = Pick<
+  Material,
+  "id" | "name" | "quantity" | "unit_cost" | "is_lot" | "order_id" | "visual" | "source"
+>;
 
 const listingKey = (src: MaterialSource | null | undefined) =>
   src ? `${src.listing_title}\u0000${src.variation ?? ""}` : null;
@@ -218,7 +221,7 @@ export async function matchImportRows(
   orderId: string | null
 ): Promise<(Candidate | null)[]> {
   const db = getSupabase();
-  const select = "id, name, quantity, order_id, visual, source";
+  const select = "id, name, quantity, unit_cost, is_lot, order_id, visual, source";
   const names = Array.from(new Set(rows.map((r) => r.name)));
   // Generic rows (GRA-17) share the naming standard with receipt lines but
   // are not inventory; a receipt must never top one up. Rows specified out
@@ -267,7 +270,10 @@ export async function matchImportRows(
  * re-upload or the from-scratch re-import. A matched row with no order, or
  * from this same order, is the same stock: its count is replaced by the
  * receipt's. A row from a different order is a genuine re-order: the count
- * is added. Provenance always follows the latest receipt. */
+ * is added, and what the row held before is kept in its source, because the
+ * row now belongs to this order and importing the receipt again must come to
+ * the same total rather than the receipt's count alone. Provenance always
+ * follows the latest receipt. */
 export async function importMaterials(
   rows: NewMaterial[],
   orderId: string
@@ -281,8 +287,32 @@ export async function importMaterials(
       inserts.push({ ...row, order_id: orderId });
       return;
     }
-    const sameStock = !match.order_id || match.order_id === orderId;
-    const quantity = sameStock ? row.quantity : Number(match.quantity) + row.quantity;
+    const reorder = !!match.order_id && match.order_id !== orderId;
+    // Stock from before this order: the row's whole count on a re-order, or
+    // what was recorded when this order first restocked it.
+    const prior = reorder
+      ? { quantity: Number(match.quantity), unit_cost: Number(match.unit_cost) }
+      : match.order_id && match.source?.prior_quantity
+        ? {
+            quantity: match.source.prior_quantity,
+            unit_cost: match.source.prior_unit_cost ?? row.unit_cost,
+          }
+        : null;
+    const quantity = (prior?.quantity ?? 0) + row.quantity;
+    // A lot's quantity × unit_cost is what was paid, so a restocked lot takes
+    // the blended rate; anything else is costed at the latest receipt's.
+    const unit_cost =
+      prior && (match.is_lot || row.is_lot) && quantity > 0
+        ? (prior.quantity * prior.unit_cost + row.quantity * row.unit_cost) / quantity
+        : row.unit_cost;
+    const source = row.source
+      ? {
+          ...row.source,
+          ...(prior
+            ? { prior_quantity: prior.quantity, prior_unit_cost: prior.unit_cost }
+            : {}),
+        }
+      : null;
     updates.push(
       Promise.resolve(
         getSupabase()
@@ -290,11 +320,11 @@ export async function importMaterials(
           .update({
           name: row.name,
           category: row.category,
-          unit_cost: row.unit_cost,
+          unit_cost,
           unit_type: row.unit_type,
           quantity,
           order_id: orderId,
-          source: row.source ?? null,
+          source,
           // Like the visual below, a lot flag the owner set by hand outranks
           // a re-extraction that didn't recognize the line as a lot.
           ...(row.is_lot ? { is_lot: true } : {}),
