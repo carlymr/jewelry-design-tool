@@ -22,9 +22,9 @@ import type { Design, DesignListing } from "@/lib/types";
 // the page (connect / disconnect, always visible); EtsyPublish lives on the
 // listing card and publishes the current listing to the connected shop as a
 // draft. PricingStudio loads the shop info once and passes it to both.
-// Shop-specific choices (category, shipping/processing profile, return
-// policy, when made) are remembered in the account's pricing settings,
-// with the category kept per piece type.
+// Shop-specific choices (category, shop section, shipping/processing profile,
+// return policy, when made) are remembered in the account's pricing settings,
+// with the category and section kept per piece type.
 
 type ConnectedShop = Extract<EtsyShopInfo, { connected: true }>;
 
@@ -172,6 +172,7 @@ export default function EtsyPublish({
 
   const isBracelet = design.target_length_mm < NECKLACE_MIN_MM;
   const categoryKey = isBracelet ? "etsy_category_bracelet" : "etsy_category_necklace";
+  const sectionKey = isBracelet ? "etsy_section_bracelet" : "etsy_section_necklace";
 
   // Per-design outcome; don't carry a previous design's result over.
   useEffect(() => {
@@ -183,6 +184,7 @@ export default function EtsyPublish({
   // Form values, seeded from remembered settings or a sensible default.
   const [form, setForm] = useState({
     category: "",
+    section: "",
     shipping: "",
     processing: "",
     returns: "",
@@ -202,6 +204,8 @@ export default function EtsyPublish({
       ) ?? shop.categories.find((c) => c.path.startsWith(isBracelet ? "Bracelets" : "Necklaces"));
     setForm({
       category: has(shop.categories, remembered) ? remembered : guess ? String(guess.id) : "",
+      // The remembered section for this piece type, if the shop still has it.
+      section: has(shop.sections, settings[sectionKey]) ? settings[sectionKey] : "",
       shipping: has(shop.shipping_profiles, settings.etsy_shipping_profile_id)
         ? settings.etsy_shipping_profile_id
         : shop.shipping_profiles.length === 1
@@ -232,6 +236,7 @@ export default function EtsyPublish({
     setResult(null);
     updateSettings({
       [categoryKey]: form.category,
+      [sectionKey]: form.section,
       etsy_shipping_profile_id: form.shipping,
       etsy_processing_profile_id: form.processing,
       etsy_return_policy_id: form.returns,
@@ -247,6 +252,7 @@ export default function EtsyPublish({
         shipping_profile_id: Number(form.shipping),
         readiness_state_id: form.processing ? Number(form.processing) : undefined,
         return_policy_id: form.returns ? Number(form.returns) : undefined,
+        shop_section_id: form.section ? Number(form.section) : undefined,
         package: pkg ?? undefined,
         who_made: "i_did",
         when_made: validWhenMade(settings.etsy_when_made),
@@ -312,6 +318,23 @@ export default function EtsyPublish({
                 ))}
               </select>
             </label>
+            {shop.sections.length > 0 && (
+              <label className="text-sm text-gray-700 sm:col-span-2">
+                Shop section ({isBracelet ? "bracelet" : "necklace"})
+                <select
+                  value={form.section}
+                  onChange={(e) => setForm({ ...form, section: e.target.value })}
+                  className={`${selectClass} mt-1`}
+                >
+                  <option value="">None</option>
+                  {shop.sections.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="text-sm text-gray-700">
               Shipping profile
               <select

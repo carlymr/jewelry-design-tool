@@ -47,6 +47,7 @@ const BodySchema = z.object({
   shipping_profile_id: z.number().int().positive(),
   readiness_state_id: z.number().int().positive().optional(),
   return_policy_id: z.number().int().positive().optional(),
+  shop_section_id: z.number().int().positive().optional(),
   package: PackageSchema.optional(),
   who_made: z.literal("i_did"),
   when_made: z.string().regex(/^[a-z0-9_]+$/),
@@ -92,6 +93,7 @@ export async function POST(request: NextRequest) {
     if (materials.length) form.set("materials", materials.join(","));
     if (body.readiness_state_id) form.set("readiness_state_id", String(body.readiness_state_id));
     if (body.return_policy_id) form.set("return_policy_id", String(body.return_policy_id));
+    if (body.shop_section_id) form.set("shop_section_id", String(body.shop_section_id));
     // The design's packaged weight and size (GRA-65). Calculated shipping
     // profiles price from them, so Etsy rejects the draft without these.
     if (body.package) {
