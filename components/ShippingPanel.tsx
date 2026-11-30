@@ -296,6 +296,12 @@ export default function ShippingPanel({
             </p>
           )}
 
+          {resolved.overridden && presets.length > 0 && (
+            <p className="text-xs text-gray-500 -mt-2">
+              Not used while this design has its own weight and size.
+            </p>
+          )}
+
           <label className="flex items-center gap-2 text-sm text-gray-700">
             <input
               type="checkbox"

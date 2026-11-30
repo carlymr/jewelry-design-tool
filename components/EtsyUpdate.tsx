@@ -272,6 +272,13 @@ export default function EtsyUpdate({ design, listing, shipping, unsaved }: Props
         </p>
       )}
 
+      {changes !== null && shipping && !pkg && (
+        <p role="status" className="mt-2 text-sm text-amber-800">
+          Package weight and size aren&apos;t included: this design has none yet. Finish them under
+          Shipping on this page.
+        </p>
+      )}
+
       {changes !== null && changes.length === 0 && (
         <p role="status" className="mt-2 text-sm text-gray-700">
           The listing on Etsy already matches this one. Nothing to update.
