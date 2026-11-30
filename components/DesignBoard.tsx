@@ -41,6 +41,7 @@ import { ensureGenericMaterial, updateMaterial } from "@/lib/materials";
 import { faceUrlOf, useFaceUrls } from "@/lib/material-faces";
 import { GENERIC_BY_KIND, isGeneric, type GenericEntry } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
+import { strandUse, tracksStock, usedByDesigns } from "@/lib/stock-use";
 import GenericBadge from "@/components/GenericBadge";
 import {
   createDesign,
@@ -256,6 +257,8 @@ export default function DesignBoard({
   const [categoryFilter, setCategoryFilter] = useState("");
   const [familyFilter, setFamilyFilter] = useState("");
   const [sizeFilter, setSizeFilter] = useState("");
+  // The palette leaves out materials with none left (GRA-70) unless asked.
+  const [showUsedUp, setShowUsedUp] = useState(false);
   // Manually pinned material ids, in the order they were pinned, tagged with
   // the slot they were read from so the persist effect below can never write
   // one design's (or account's) pins into another's slot — the key changes
@@ -498,17 +501,19 @@ export default function DesignBoard({
   // materials first appear on it (so its keys double as the on-strand list).
   // A cabochon's setting counts like a placed element: the bezel draws down
   // stock and joins the working set.
-  const strandCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    const add = (id: string) => counts.set(id, (counts.get(id) ?? 0) + 1);
-    for (const b of beads) {
-      add(b.material_id);
-      // A stone's bezel setting or bail is used material too.
-      const mount = settingOf(b) ?? bailOf(b);
-      if (mount) add(mount.id);
-    }
-    return counts;
-  }, [beads, settingOf, bailOf]);
+  const strandCounts = useMemo(() => strandUse(beads, materialById), [beads, materialById]);
+
+  // What the other designs have used up (GRA-70). The open design is left
+  // out and counted from the strand on screen, so its use is counted once.
+  const usedElsewhere = useMemo(
+    () => usedByDesigns(designs, materialById, currentId),
+    [designs, materialById, currentId]
+  );
+  /** What this design can draw on: stock less what other designs used. */
+  const availableOf = useCallback(
+    (m: Material) => m.quantity - (usedElsewhere.get(m.id) ?? 0),
+    [usedElsewhere]
+  );
 
   // Replace mode only means something while its material is still on the
   // strand. Once the last one is removed the id is cleared outright, so the
@@ -541,9 +546,12 @@ export default function DesignBoard({
     [workingSet]
   );
 
-  const palette = useMemo(() => {
+  // The grid under the working set, split into what has stock left and what
+  // is used up, so the toggle can say how many it hides. The working set is
+  // above and never hidden.
+  const { palette, usedUpCount } = useMemo(() => {
     const term = paletteSearch.toLowerCase();
-    return placeable
+    const matching = placeable
       // The working set is rendered above; don't card it twice.
       .filter((m) => !workingSetIds.has(m.id))
       .filter((m) => !categoryFilter || m.category === categoryFilter)
@@ -551,7 +559,21 @@ export default function DesignBoard({
       .filter((m) => !familyFilter || colorFamilyOf(m.visual) === familyFilter)
       .filter((m) => !sizeFilter || sizeBucketOf(m.visual) === sizeFilter)
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [placeable, workingSetIds, paletteSearch, categoryFilter, familyFilter, sizeFilter]);
+    const usedUp = (m: Material) => tracksStock(m) && availableOf(m) <= 0;
+    return {
+      palette: showUsedUp ? matching : matching.filter((m) => !usedUp(m)),
+      usedUpCount: matching.filter(usedUp).length,
+    };
+  }, [
+    placeable,
+    workingSetIds,
+    paletteSearch,
+    categoryFilter,
+    familyFilter,
+    sizeFilter,
+    showUsedUp,
+    availableOf,
+  ]);
 
   // --- derived strand geometry ---
   const strand = useMemo(() => {
@@ -590,12 +612,13 @@ export default function DesignBoard({
       const m = materialById.get(id);
       // Generics aren't stock-tracked: their quantity is a placeholder 0. A
       // lot's quantity is the parcel as sold (300 carat), not a bead count.
-      if (m && !isGeneric(m) && !isLot(m) && need > m.quantity) {
-        issues.push({ name: m.name, need, have: m.quantity });
+      // "Have" is what other designs left, not the stock that was bought.
+      if (tracksStock(m) && need > availableOf(m)) {
+        issues.push({ name: m.name, need, have: Math.max(0, availableOf(m)) });
       }
     }
     return issues;
-  }, [strandCounts, materialById]);
+  }, [strandCounts, materialById, availableOf]);
 
   const range = selection
     ? {
@@ -1563,6 +1586,9 @@ export default function DesignBoard({
     // In replace mode every card becomes a candidate replacement; the one
     // being replaced is flagged so a stray click on it reads as "never mind".
     const isSource = replacing?.id === m.id;
+    // What's left once this strand and the other designs are counted.
+    const usedOther = usedElsewhere.get(m.id) ?? 0;
+    const left = m.quantity - usedOther - onStrandCount;
     return (
       <div
         key={m.id}
@@ -1587,7 +1613,17 @@ export default function DesignBoard({
           <span className="min-w-0">
             <span className="block text-sm text-gray-900 leading-snug">{m.name}</span>
             <span className="block text-xs text-gray-500">
-              {isGeneric(m) ? <GenericBadge /> : `${m.quantity} in stock`} · ${m.unit_cost.toFixed(3)}/ea
+              {isGeneric(m) ? (
+                <GenericBadge />
+              ) : (
+                <span
+                  className={left < 0 ? "text-red-600 font-medium" : left === 0 ? "text-amber-700" : ""}
+                  title={`${m.quantity} in stock, ${usedOther} used in other designs, ${onStrandCount} on this strand`}
+                >
+                  {left} left
+                </span>
+              )}{" "}
+              · ${m.unit_cost.toFixed(3)}/ea
               {m.visual?.shape === "chain" ? (
                 <span className="text-purple-600"> · adds 1&quot; per click</span>
               ) : (
@@ -2670,10 +2706,26 @@ export default function DesignBoard({
                 onFamilyChange={setFamilyFilter}
                 onSizeChange={setSizeFilter}
               />
+              {usedUpCount > 0 && (
+                <label
+                  className="inline-flex items-center gap-1.5 text-sm text-gray-600 cursor-pointer"
+                  title="Materials with none left once the designs being made, finished, listed, kept or sold are counted"
+                >
+                  <input
+                    type="checkbox"
+                    checked={showUsedUp}
+                    onChange={(e) => setShowUsedUp(e.target.checked)}
+                    className="rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                  />
+                  Show used up ({usedUpCount})
+                </label>
+              )}
             </div>
             {palette.length === 0 ? (
               <p className="text-sm text-gray-500 py-4 text-center">
-                {workingSet.length > 0
+                {usedUpCount > 0
+                  ? "Everything that matches is used up. Tick Show used up to see it."
+                  : workingSet.length > 0
                   ? "Nothing else matches — clear the search or filters to see more."
                   : "Nothing to place yet — import a receipt or add materials from the Inventory page, or pick a generic finding from the Generic tab."}
               </p>
