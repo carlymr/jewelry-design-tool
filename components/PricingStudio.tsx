@@ -272,8 +272,14 @@ export default function PricingStudio({ materials, designId }: Props) {
   const settingsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSettings = useRef<Settings | null>(null);
 
-  // --- settings: DB first, localStorage as fallback (and one-time migration
-  // source for pre-0009 users, whose only copy is local) ---
+  // --- settings: the account's copy wins, except that a local copy marked
+  // unsaved (a save that didn't land, GRA-73) wins and is saved again. The
+  // local copy is also the fallback when the account can't be read, and the
+  // one-time migration source for pre-0009 users, whose only copy is local ---
+  const clearUnsavedUnlessEdited = () => {
+    // An edit made since has marked a newer copy; its own save clears it.
+    if (!pendingSettings.current) markSettingsUnsaved(settingsKey, false);
+  };
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -286,10 +292,7 @@ export default function PricingStudio({ materials, designId }: Props) {
           // account's copy, so keep them and try the save again.
           setSettings(local);
           savePricingSettings(local)
-            .then(() => {
-              // Unless an edit made meanwhile has marked a newer copy.
-              if (!pendingSettings.current) markSettingsUnsaved(settingsKey, false);
-            })
+            .then(clearUnsavedUnlessEdited)
             .catch(() => {
               if (!cancelled) setError(SETTINGS_SAVE_ERROR);
             });
@@ -301,11 +304,15 @@ export default function PricingStudio({ materials, designId }: Props) {
           } catch {
             // cache refresh only
           }
+          // A mark with no readable local copy has nothing left to protect.
+          clearUnsavedUnlessEdited();
         } else if (local) {
           setSettings(local);
-          savePricingSettings(local).catch(() => {
-            // still cached locally; the next edit retries
-          });
+          savePricingSettings(local)
+            .then(clearUnsavedUnlessEdited)
+            .catch(() => {
+              // still cached locally; the next edit retries
+            });
         }
       } catch {
         if (!cancelled && local) setSettings(local);
