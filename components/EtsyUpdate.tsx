@@ -12,6 +12,13 @@ import {
   type EtsyUpdateResult,
 } from "@/lib/etsy";
 import { cleanMaterials, cleanTags, cleanTitle } from "@/lib/etsy-text";
+import {
+  formatListedPackage,
+  formatPackage,
+  samePackage,
+  type Package,
+  type ResolvedShipping,
+} from "@/lib/shipping";
 import type { Design, DesignListing } from "@/lib/types";
 
 // Pushes a design's listing to the Etsy listing it links to (GRA-59). The
@@ -21,17 +28,19 @@ import type { Design, DesignListing } from "@/lib/types";
 // (lib/etsy-text.ts), the same text the route sends, so "Will become" is what
 // lands on Etsy. Photos are never touched, and no field is ever cleared.
 
-type Field = "title" | "description" | "tags" | "materials" | "price";
+type Field = "title" | "description" | "tags" | "materials" | "package" | "price";
 const FIELD_LABELS: Record<Field, string> = {
   title: "Title",
   description: "Description",
   tags: "Tags",
   materials: "Materials",
+  package: "Package weight and size",
   price: "Price",
 };
 /** Ticked to begin with. Description and price are the ones that hurt when
- * they're wrong on a live listing, so the owner ticks those deliberately. */
-const TICKED_BY_DEFAULT: Field[] = ["title", "tags", "materials"];
+ * they're wrong on a live listing, so the owner ticks those deliberately. The
+ * package is ticked too, unless it's only a suggested preset (see `preview`). */
+const TICKED_BY_DEFAULT: Field[] = ["title", "tags", "materials", "package"];
 
 // Order isn't meaningful for tags or materials, and Etsy may hand them back in
 // a different order than they were sent, so lists are compared as sets.
@@ -52,8 +61,9 @@ interface Change {
 
 /** What the route would send for this listing: the design's text after Etsy's
  * rules. */
-function cleaned(mine: DesignListing) {
+function cleaned(mine: DesignListing, pkg: Package | null) {
   return {
+    package: pkg,
     title: cleanTitle(mine.title),
     description: mine.description.trim(),
     tags: cleanTags(mine.tags),
@@ -82,6 +92,13 @@ function changesBetween(etsy: EtsyListingDetail, mine: ReturnType<typeof cleaned
       to: mine.materials.join(", "),
     });
   }
+  if (mine.package && !samePackage(etsy.package, mine.package)) {
+    changes.push({
+      field: "package",
+      from: formatListedPackage(etsy.package),
+      to: formatPackage(mine.package),
+    });
+  }
   if (mine.price > 0 && (etsy.price === null || Math.abs(etsy.price - mine.price) >= 0.005)) {
     changes.push({
       field: "price",
@@ -107,12 +124,15 @@ const listed = (fields: Field[]) => {
 interface Props {
   design: Design;
   listing: DesignListing;
+  /** The design's package from its shipping preset or override (GRA-65);
+   * null until the presets have loaded. */
+  shipping: ResolvedShipping | null;
   /** The listing has edits not yet saved to the design (or a save failed).
    * Etsy must not get text the design doesn't hold. */
   unsaved: boolean;
 }
 
-export default function EtsyUpdate({ design, listing, unsaved }: Props) {
+export default function EtsyUpdate({ design, listing, shipping, unsaved }: Props) {
   const listingId = etsyListingId(design.etsy_listing_url);
   const [changes, setChanges] = useState<Change[] | null>(null);
   const [chosen, setChosen] = useState<Set<Field>>(new Set());
@@ -121,15 +141,18 @@ export default function EtsyUpdate({ design, listing, unsaved }: Props) {
   const [result, setResult] = useState<EtsyUpdateResult | null>(null);
   const [stale, setStale] = useState(false);
 
-  // A preview belongs to one design and one version of its listing text. An
-  // edit closes it, and says so, since the values shown are no longer right.
+  // A preview belongs to one design and one version of its listing text and
+  // package. An edit closes it, and says so, since the values shown are no
+  // longer right.
+  const pkg = shipping?.package ?? null;
+  const pkgKey = pkg ? formatPackage(pkg) : "";
   const previewOpen = useRef(false);
   previewOpen.current = changes !== null;
   useEffect(() => {
     if (previewOpen.current) setStale(true);
     setChanges(null);
     setError("");
-  }, [listing]);
+  }, [listing, pkgKey]);
   useEffect(() => {
     setChanges(null);
     setResult(null);
@@ -138,8 +161,10 @@ export default function EtsyUpdate({ design, listing, unsaved }: Props) {
   }, [design.id]);
 
   if (!listingId) return null;
-  const mine = cleaned(listing);
+  const mine = cleaned(listing, pkg);
   const editUrl = `https://www.etsy.com/your/shops/me/listing-editor/edit/${listingId}`;
+
+  const suggestedOnly = !!shipping?.suggested && !shipping.overridden;
 
   const preview = async () => {
     setBusy(true);
@@ -151,7 +176,12 @@ export default function EtsyUpdate({ design, listing, unsaved }: Props) {
       setChanges(found);
       setChosen(
         new Set(
-          found.filter((c) => !c.blocked && TICKED_BY_DEFAULT.includes(c.field)).map((c) => c.field)
+          found
+            .filter((c) => !c.blocked && TICKED_BY_DEFAULT.includes(c.field))
+            // A preset nobody picked for this design is a guess from the
+            // materials: offered, but not ticked onto a live listing.
+            .filter((c) => c.field !== "package" || !suggestedOnly)
+            .map((c) => c.field)
         )
       );
     } catch (e) {
@@ -167,6 +197,7 @@ export default function EtsyUpdate({ design, listing, unsaved }: Props) {
     if (chosen.has("description")) req.description = mine.description;
     if (chosen.has("tags")) req.tags = mine.tags;
     if (chosen.has("materials")) req.materials = mine.materials;
+    if (chosen.has("package") && mine.package) req.package = mine.package;
     if (chosen.has("price")) req.price = mine.price;
     setBusy(true);
     setError("");
@@ -237,7 +268,7 @@ export default function EtsyUpdate({ design, listing, unsaved }: Props) {
       )}
       {stale && changes === null && !unsaved && (
         <p role="status" className="mt-2 text-sm text-gray-700">
-          The listing text changed, so the preview was closed. Preview again to see the difference.
+          The listing or its package changed, so the preview was closed. Preview again to see the difference.
         </p>
       )}
 
@@ -272,6 +303,13 @@ export default function EtsyUpdate({ design, listing, unsaved }: Props) {
                   </label>
                   <div id={noteId} className="ml-6 mt-1 space-y-1 text-xs text-gray-700">
                     {c.blocked && <p className="text-amber-800">{c.blocked}</p>}
+                    {c.field === "package" && (
+                      <p className="text-gray-600">
+                        {suggestedOnly
+                          ? `From the ${shipping?.preset?.name || "Unnamed"} preset, which was suggested from the materials and not picked for this design. Calculated shipping is priced from these.`
+                          : "From this design's Shipping card. Calculated shipping is priced from these."}
+                      </p>
+                    )}
                     {c.field === "price" && !c.blocked && (
                       <p className="text-gray-600">
                         Etsy keeps price with stock, so the stock count is read and sent back

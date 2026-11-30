@@ -12,17 +12,9 @@ import {
   MATERIAL_RULES,
 } from "@/lib/etsy-server";
 import { getSupabaseConfig } from "@/lib/supabase-config";
-import { DIMENSION_UNITS, MAX_DESIGN_PHOTOS, WEIGHT_UNITS } from "@/lib/types";
+import { PackageSchema } from "@/lib/shipping";
+import { MAX_DESIGN_PHOTOS } from "@/lib/types";
 import type { EtsyPublishResult } from "@/lib/etsy";
-
-const PackageSchema = z.object({
-  item_weight: z.number().positive(),
-  item_weight_unit: z.enum(WEIGHT_UNITS),
-  item_length: z.number().positive(),
-  item_width: z.number().positive(),
-  item_height: z.number().positive(),
-  item_dimensions_unit: z.enum(DIMENSION_UNITS),
-});
 
 // Publishes a design's listing to Etsy as a DRAFT (GRA-37): createDraftListing
 // with the listing text, then the design's photos uploaded in order (rank 1 is
@@ -88,8 +80,8 @@ export async function POST(request: NextRequest) {
     if (materials.length) form.set("materials", materials.join(","));
     if (body.readiness_state_id) form.set("readiness_state_id", String(body.readiness_state_id));
     if (body.return_policy_id) form.set("return_policy_id", String(body.return_policy_id));
-    // Calculated shipping profiles price from the package, so Etsy rejects
-    // the draft without these.
+    // The design's packaged weight and size (GRA-65). Calculated shipping
+    // profiles price from them, so Etsy rejects the draft without these.
     if (body.package) {
       for (const [key, value] of Object.entries(body.package)) form.set(key, String(value));
     }

@@ -25,6 +25,7 @@ import EtsyPublish, { EtsyConnectionBar } from "@/components/EtsyPublish";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
 import EtsyUpdate from "@/components/EtsyUpdate";
 import PhotoLightbox from "@/components/PhotoLightbox";
+import ShippingPanel from "@/components/ShippingPanel";
 import {
   CURRENT_ERA_WHEN_MADE,
   etsyListingId,
@@ -43,6 +44,7 @@ import {
 import { useOwnedPhotoUrls } from "@/lib/photo-urls";
 import { advanceMm } from "@/lib/bezel-fit";
 import { strandUse } from "@/lib/stock-use";
+import { pieceHeft, presetsFrom, resolveShipping, type DesignShipping } from "@/lib/shipping";
 import { faceUrlOf, useFaceUrls } from "@/lib/material-faces";
 import {
   loadPricingSettings,
@@ -79,6 +81,8 @@ interface PricingDraft {
   laborHours: string;
   extras: DesignExtra[];
   listing: DesignListing | null;
+  /** Absent on drafts written before shipping presets (GRA-65). */
+  shipping?: DesignShipping | null;
 }
 
 // Business-wide knobs, shared across designs (kept as strings so inputs can
@@ -193,6 +197,8 @@ export default function PricingStudio({ materials, designId }: Props) {
   const [laborHours, setLaborHours] = useState("");
   const [extras, setExtras] = useState<DesignExtra[]>([]);
   const [listing, setListing] = useState<DesignListing | null>(null);
+  // The design's shipping preset and override (GRA-65); null = suggested.
+  const [shipping, setShipping] = useState<DesignShipping | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   // Why the last autosave failed; its own banner, so other actions clearing
@@ -349,13 +355,13 @@ export default function PricingStudio({ materials, designId }: Props) {
       } else {
         localStorage.setItem(
           draftKey,
-          JSON.stringify({ selectedId, laborHours, extras, listing })
+          JSON.stringify({ selectedId, laborHours, extras, listing, shipping })
         );
       }
     } catch {
       // Quota/private-mode failures just lose the safety net, nothing else.
     }
-  }, [dirty, designsLoaded, selectedId, laborHours, extras, listing, draftKey]);
+  }, [dirty, designsLoaded, selectedId, laborHours, extras, listing, shipping, draftKey]);
 
   const applyDesign = (design: Design) => {
     setSelectedId(design.id);
@@ -364,6 +370,7 @@ export default function PricingStudio({ materials, designId }: Props) {
     );
     setExtras(design.pricing?.extras ?? []);
     setListing(design.listing);
+    setShipping(design.pricing?.shipping ?? null);
     setDirty(false);
     setShowExtraSearch(false);
     setError("");
@@ -384,6 +391,7 @@ export default function PricingStudio({ materials, designId }: Props) {
           if (typeof draft.laborHours === "string") setLaborHours(draft.laborHours);
           if (Array.isArray(draft.extras)) setExtras(draft.extras);
           if (draft.listing !== undefined) setListing(draft.listing);
+          if (draft.shipping !== undefined) setShipping(draft.shipping);
           setDirty(true);
         }
       })
@@ -580,6 +588,17 @@ export default function PricingStudio({ materials, designId }: Props) {
     return mm / MM_PER_INCH;
   }, [design, materialById]);
 
+  // --- shipping (GRA-65): the package this design's listing gets on Etsy ---
+  const shippingPresets = useMemo(() => presetsFrom(settings), [settings]);
+  const heft = useMemo(
+    () => pieceHeft(design?.beads ?? [], materialById),
+    [design, materialById]
+  );
+  const resolvedShipping = useMemo(
+    () => resolveShipping(shipping, shippingPresets, heft),
+    [shipping, shippingPresets, heft]
+  );
+
   // The design's stated length, and how far the laid-out strand is from it.
   // Measurements aren't exact, so only a gap past the leeway is worth a warning.
   const targetIn = design ? Number(design.target_length_mm) / MM_PER_INCH : 0;
@@ -739,7 +758,7 @@ export default function PricingStudio({ materials, designId }: Props) {
   // each edit, so a generated (paid-for) listing can't be lost by leaving
   // the page. Refs give the async save and the unmount flush the latest
   // values without re-subscribing. ---
-  const working = { selectedId, laborHours, extras, listing };
+  const working = { selectedId, laborHours, extras, listing, shipping };
   const workingRef = useRef(working);
   workingRef.current = working;
   const dirtyRef = useRef(dirty);
@@ -751,7 +770,11 @@ export default function PricingStudio({ materials, designId }: Props) {
 
   const writeWorking = (w: typeof working) =>
     updateDesign(w.selectedId!, {
-      pricing: { labor_hours: parseFloat(w.laborHours) || 0, extras: w.extras },
+      pricing: {
+        labor_hours: parseFloat(w.laborHours) || 0,
+        extras: w.extras,
+        ...(w.shipping ? { shipping: w.shipping } : {}),
+      },
       listing: w.listing,
     });
 
@@ -768,7 +791,8 @@ export default function PricingStudio({ materials, designId }: Props) {
         now.selectedId === snap.selectedId &&
         now.laborHours === snap.laborHours &&
         now.extras === snap.extras &&
-        now.listing === snap.listing
+        now.listing === snap.listing &&
+        now.shipping === snap.shipping
       ) {
         setDirty(false);
       }
@@ -812,12 +836,12 @@ export default function PricingStudio({ materials, designId }: Props) {
     }, AUTOSAVE_MS);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, selectedId, laborHours, extras, listing, saveFailed]);
+  }, [dirty, selectedId, laborHours, extras, listing, shipping, saveFailed]);
 
   // An edit after a failure clears the failed state so autosave resumes.
   useEffect(() => {
     setSaveError(null);
-  }, [laborHours, extras, listing]);
+  }, [laborHours, extras, listing, shipping]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -1387,6 +1411,9 @@ export default function PricingStudio({ materials, designId }: Props) {
                 <EtsyUpdate
                   design={design}
                   listing={listing}
+                  // After settings load, so the package isn't worked out from
+                  // presets that haven't arrived.
+                  shipping={settingsLoaded ? resolvedShipping : null}
                   // Etsy only gets text the design already holds.
                   unsaved={dirty || saving || saveFailed}
                 />
@@ -1399,6 +1426,7 @@ export default function PricingStudio({ materials, designId }: Props) {
                   photoPaths={photoPaths}
                   settings={settings}
                   updateSettings={updateSettings}
+                  shipping={resolvedShipping}
                   onPublished={(res) => {
                     // Link the design to its new draft; status stays as-is
                     // until the piece is actually live on Etsy.
@@ -1548,6 +1576,20 @@ export default function PricingStudio({ materials, designId }: Props) {
               </div>
             </div>
           </div>
+
+          <ShippingPanel
+            presets={shippingPresets}
+            shipping={shipping}
+            resolved={resolvedShipping}
+            heft={heft}
+            settingsLoaded={settingsLoaded}
+            onShippingChange={(next) => {
+              setShipping(next);
+              setDirty(true);
+            }}
+            onPresetsChange={(next) => updateSettings({ shipping_presets: next })}
+            onSavePresets={() => saveSettingsAndClose(() => {})}
+          />
 
           {/* Materials from the design */}
           <div className="bg-gray-50 p-4 rounded-lg">

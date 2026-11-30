@@ -23,6 +23,7 @@ export async function GET(request: NextRequest) {
       tags: listing.tags,
       materials: listing.materials,
       price: listing.price,
+      package: listing.package,
       // One sealed token per photo, in rank order, for listing-image.
       image_tokens: listing.images.map((i) => sealImageUrl(user.id, i.url_fullxfull)),
     };

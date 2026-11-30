@@ -1,4 +1,5 @@
 import type { BeadVisual } from "./bead-visual";
+import type { DesignShipping } from "./shipping";
 
 export const CATEGORIES = [
   "Beads",
@@ -217,6 +218,9 @@ export interface DesignExtra {
 export interface DesignPricing {
   labor_hours: number;
   extras: DesignExtra[];
+  /** The design's shipping preset and any override (GRA-65); absent until
+   * one is chosen, and the suggested preset applies meanwhile. */
+  shipping?: DesignShipping;
 }
 
 /** A generated Etsy listing, editable and saved with its design. */

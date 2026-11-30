@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import type { ListedPackage } from "./shipping";
 import { getSupabaseConfig } from "./supabase-config";
 
 // Server-only Etsy Open API v3 helpers (GRA-37). Like the other route
@@ -313,6 +314,7 @@ export interface EtsyListing {
   /** In the shop's currency, as a decimal amount; null when Etsy sends no
    * single price (a listing priced by variation may not have one). */
   price: number | null;
+  package: ListedPackage;
   images: EtsyListingImage[];
 }
 
@@ -333,7 +335,7 @@ export async function ownedListing(
       tags?: string[];
       materials?: string[];
       price?: { amount: number; divisor: number };
-    }>(`/application/listings/${listingId}`, auth),
+    } & Partial<ListedPackage>>(`/application/listings/${listingId}`, auth),
     etsyFetch<{ results: EtsyListingImage[] }>(`/application/listings/${listingId}/images`, auth),
   ]);
   if (listing.shop_id !== access.shopId) throw new EtsyError(404, "That listing isn't in your shop.");
@@ -346,6 +348,14 @@ export async function ownedListing(
     materials: listing.materials ?? [],
     // Etsy sends money as an integer amount over a divisor (1999 / 100).
     price: listing.price?.divisor ? listing.price.amount / listing.price.divisor : null,
+    package: {
+      item_weight: listing.item_weight ?? null,
+      item_weight_unit: listing.item_weight_unit ?? null,
+      item_length: listing.item_length ?? null,
+      item_width: listing.item_width ?? null,
+      item_height: listing.item_height ?? null,
+      item_dimensions_unit: listing.item_dimensions_unit ?? null,
+    },
     images: [...images.results].sort((a, b) => a.rank - b.rank),
   };
 }

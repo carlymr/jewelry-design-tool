@@ -12,13 +12,15 @@ import {
   ownedListing,
   TAG_RULES,
 } from "@/lib/etsy-server";
+import { PackageSchema } from "@/lib/shipping";
 import type { EtsyUpdateResult } from "@/lib/etsy";
 
 // Updates an existing listing in the connected shop from a design (GRA-59).
 // Only the fields the request names are changed, so the owner's preview decides
 // what is sent. Photos are never touched.
 //
-// Text (title, description, tags, materials) goes through updateListing. Price
+// Text (title, description, tags, materials) and the packaged weight and size
+// (GRA-65) go through updateListing. Price
 // does not live there: it is part of the listing's inventory, which Etsy only
 // replaces as a whole. So the price is changed only for the simple case, one
 // product with one offering, by sending back the inventory Etsy returned with
@@ -35,9 +37,13 @@ const BodySchema = z
     materials: z.array(z.string().max(200)).max(50).optional(),
     // Bounded: this goes to a live listing, and Etsy's floor is $0.20.
     price: z.number().min(0.2).max(50000).optional(),
+    package: PackageSchema.optional(),
   })
   .refine(
-    (b) => [b.title, b.description, b.tags, b.materials, b.price].some((v) => v !== undefined),
+    (b) =>
+      [b.title, b.description, b.tags, b.materials, b.price, b.package].some(
+        (v) => v !== undefined
+      ),
     "Nothing to update."
   );
 
@@ -96,14 +102,19 @@ export async function POST(request: NextRequest) {
     if (body.materials !== undefined) {
       setNonEmpty("materials", cleanList(body.materials, ...MATERIAL_RULES).join(","));
     }
-    if ([...form.keys()].length > 0) {
+    const sent = [...form.keys()];
+    if (body.package) {
+      for (const [key, value] of Object.entries(body.package)) form.set(key, String(value));
+      sent.push("package");
+    }
+    if (sent.length > 0) {
       await etsyFetch(`/application/shops/${shopId}/listings/${body.listing_id}`, {
         method: "PATCH",
         accessToken,
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: form,
       });
-      result.updated.push(...form.keys());
+      result.updated.push(...sent);
     }
 
     if (body.price !== undefined) {

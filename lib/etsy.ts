@@ -1,4 +1,5 @@
 import { apiHeaders } from "./auth";
+import type { ListedPackage, Package } from "./shipping";
 import { DIMENSION_UNITS, WEIGHT_UNITS } from "./types";
 
 export { DIMENSION_UNITS, WEIGHT_UNITS };
@@ -18,14 +19,7 @@ export interface EtsyShippingProfile extends EtsyOption {
 }
 
 /** Packaged weight and size, required with a calculated shipping profile. */
-export interface EtsyPackage {
-  item_weight: number;
-  item_weight_unit: (typeof WEIGHT_UNITS)[number];
-  item_length: number;
-  item_width: number;
-  item_height: number;
-  item_dimensions_unit: (typeof DIMENSION_UNITS)[number];
-}
+export type EtsyPackage = Package;
 
 export type EtsyShopInfo =
   | { connected: false }
@@ -137,6 +131,8 @@ export interface EtsyListingDetail {
   materials: string[];
   /** Null when the listing has no single price. */
   price: number | null;
+  /** Packaged weight and size as Etsy holds them; any part may be unset. */
+  package: ListedPackage;
   /** One token per photo, in order, for fetchEtsyListingImage. Short-lived. */
   image_tokens: string[];
 }
@@ -183,10 +179,11 @@ export interface EtsyUpdateRequest {
   tags?: string[];
   materials?: string[];
   price?: number;
+  package?: EtsyPackage;
 }
 
 export interface EtsyUpdateResult {
-  /** The fields Etsy accepted, e.g. ["title", "tags", "price"]. */
+  /** The fields Etsy accepted, e.g. ["title", "tags", "package", "price"]. */
   updated: string[];
   /** Why the price wasn't changed, when it was asked for and wasn't. */
   price_note: string | null;

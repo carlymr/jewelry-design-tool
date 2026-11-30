@@ -1,9 +1,10 @@
 import { getSupabase } from "./supabase";
 import { getUserId } from "./auth";
+import type { ShippingPreset } from "./shipping";
 
 /** Business-wide pricing/listing settings, one row per user in
  * `user_settings.pricing` (migration 0009). Values stay strings because they
- * mirror input fields. The shape is owned by PricingStudio; this module just
+ * mirror input fields (the shipping presets are a list of the same). The shape is owned by PricingStudio; this module just
  * moves the blob. */
 export interface PricingSettings {
   hourly_rate: string;
@@ -22,14 +23,18 @@ export interface PricingSettings {
   /** Category per piece type, since necklaces and bracelets file differently. */
   etsy_category_necklace: string;
   etsy_category_bracelet: string;
-  /** Packaged weight/size for calculated shipping, remembered from the last
-   * publish (most pieces ship in the same packaging). */
+  /** The one package the publish form remembered before shipping presets
+   * (GRA-65). No longer written; `presetsFrom()` reads it as a first preset
+   * until `shipping_presets` exists. */
   etsy_item_weight: string;
   etsy_item_weight_unit: string;
   etsy_item_length: string;
   etsy_item_width: string;
   etsy_item_height: string;
   etsy_item_dimensions_unit: string;
+  /** Saved package setups (GRA-65); read through `presetsFrom()` in
+   * lib/shipping.ts. Absent until the list is first edited. */
+  shipping_presets?: ShippingPreset[];
   title_template: string;
   description_template: string;
 }
