@@ -29,6 +29,13 @@ const PHOTO_BUCKET = "design-photos";
  * says the listing is still locked by the previous edit (409). */
 const LOCK_RETRIES = 3;
 const LOCK_WAIT_MS = 1500;
+/** Photo uploads stop this long after the request starts, well inside
+ * maxDuration: if the function were cut off after the draft exists, the
+ * browser would never learn of the draft and would invite a duplicate. The
+ * photos left over are reported like any other photo failure. The 20 s left
+ * covers an upload already under way, including its rate-limit waits. */
+const PHOTO_BUDGET_MS = 40_000;
+const OUT_OF_TIME = "not uploaded, the publish ran out of time. Add it on Etsy";
 
 const BodySchema = z.object({
   title: z.string().min(1).max(1000),
@@ -47,6 +54,7 @@ const BodySchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const deadline = Date.now() + PHOTO_BUDGET_MS;
   const user = await authorizedUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
@@ -106,51 +114,46 @@ export async function POST(request: NextRequest) {
     // upload that arrives meanwhile, so parallel uploads lost most photos.
     // Each sets its own rank, so order is kept.
     const config = getSupabaseConfig();
-    const blobs = await Promise.allSettled(
-      body.photo_paths.map(async (path) => {
-        if (!config) throw new Error("Supabase is not configured on the server.");
-        const res = await fetch(`${config.url}/storage/v1/object/${PHOTO_BUCKET}/${path}`, {
-          headers: { Authorization: authHeader, apikey: config.key },
-        });
-        if (!res.ok) throw new Error(`couldn't read it (${res.status})`);
-        return res.blob();
-      })
-    );
-    const uploads: PromiseSettledResult<unknown>[] = [];
-    for (const [i, blob] of blobs.entries()) {
-      if (blob.status === "rejected") {
-        uploads.push(blob);
-        continue;
-      }
-      try {
-        // The lock can outlast the previous upload's reply by a moment (and
-        // the draft's own creation), so a 409 is waited out and sent again.
-        for (let attempt = 0; ; attempt++) {
-          const image = new FormData();
-          image.set("image", blob.value, body.photo_paths[i].split("/").pop()!);
-          image.set("rank", String(i + 1));
-          try {
-            await etsyFetch(`/application/shops/${shopId}/listings/${listing.listing_id}/images`, {
-              method: "POST",
-              accessToken,
-              body: image,
-            });
-            break;
-          } catch (e) {
-            if (!(e instanceof EtsyError && e.status === 409) || attempt >= LOCK_RETRIES) throw e;
-            await new Promise((resolve) => setTimeout(resolve, LOCK_WAIT_MS));
-          }
+    const reads = body.photo_paths.map(async (path) => {
+      if (!config) throw new Error("Supabase is not configured on the server.");
+      const res = await fetch(`${config.url}/storage/v1/object/${PHOTO_BUCKET}/${path}`, {
+        headers: { Authorization: authHeader, apikey: config.key },
+      });
+      if (!res.ok) throw new Error(`couldn't read it (${res.status})`);
+      return res.blob();
+    });
+    // A read that fails is reported in the loop below, when its turn comes.
+    reads.forEach((read) => read.catch(() => {}));
+
+    /** One photo to Etsy. The lock can outlast the previous edit's reply by a
+     * moment, so a 409 is waited out and sent again. */
+    const upload = async (blob: Blob, path: string, rank: number) => {
+      for (let attempt = 0; ; attempt++) {
+        if (Date.now() > deadline) throw new Error(OUT_OF_TIME);
+        const image = new FormData();
+        image.set("image", blob, path.split("/").pop()!);
+        image.set("rank", String(rank));
+        try {
+          await etsyFetch(`/application/shops/${shopId}/listings/${listing.listing_id}/images`, {
+            method: "POST",
+            accessToken,
+            body: image,
+          });
+          return;
+        } catch (e) {
+          if (!(e instanceof EtsyError && e.status === 409) || attempt >= LOCK_RETRIES) throw e;
+          await new Promise((resolve) => setTimeout(resolve, LOCK_WAIT_MS));
         }
-        uploads.push({ status: "fulfilled", value: undefined });
-      } catch (reason) {
-        uploads.push({ status: "rejected", reason });
+      }
+    };
+    const photoErrors: string[] = [];
+    for (const [i, path] of body.photo_paths.entries()) {
+      try {
+        await upload(await reads[i], path, i + 1);
+      } catch (e) {
+        photoErrors.push(`Photo ${i + 1}: ${e instanceof Error ? e.message : "upload failed"}`);
       }
     }
-    const photoErrors = uploads.flatMap((u, i) =>
-      u.status === "rejected"
-        ? [`Photo ${i + 1}: ${u.reason instanceof Error ? u.reason.message : "upload failed"}`]
-        : []
-    );
 
     const result: EtsyPublishResult = {
       listing_id: listing.listing_id,

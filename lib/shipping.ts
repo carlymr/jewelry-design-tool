@@ -123,14 +123,16 @@ export function samePackage(listed: ListedPackage, mine: Package): boolean {
     [p.item_length, p.item_width, p.item_height]
       .map((value) => (value ?? NaN) * (MM[p.item_dimensions_unit ?? ""] ?? NaN))
       .sort((a, b) => b - a);
+  const theirs = sizes(listed);
+  const ours = sizes(mine);
   return (
     close(
       grams(listed.item_weight ?? NaN, listed.item_weight_unit ?? ""),
       grams(mine.item_weight, mine.item_weight_unit)
     ) &&
     // Longest to shortest on both sides: which side of a box is called its
-    // length is arbitrary, and `mine` is already in that order.
-    sizes(listed).every((size, i) => close(size, sizes(mine)[i]))
+    // length is arbitrary.
+    theirs.every((size, i) => close(size, ours[i]))
   );
 }
 
