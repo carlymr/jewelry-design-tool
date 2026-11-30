@@ -122,6 +122,26 @@ const DEFAULT_SETTINGS: Settings = {
   description_template: "",
 };
 
+/** Marks the local settings copy as holding edits the account doesn't have
+ * yet (GRA-73): set on every edit, cleared when a save of the latest copy
+ * lands. The load prefers a marked local copy over the account's older one. */
+const unsavedKey = (settingsKey: string) => `${settingsKey}:unsaved`;
+function markSettingsUnsaved(settingsKey: string, unsaved: boolean) {
+  try {
+    if (unsaved) localStorage.setItem(unsavedKey(settingsKey), "1");
+    else localStorage.removeItem(unsavedKey(settingsKey));
+  } catch {
+    // without the mark the account's copy wins, as it did before
+  }
+}
+function hasUnsavedSettings(settingsKey: string): boolean {
+  try {
+    return localStorage.getItem(unsavedKey(settingsKey)) === "1";
+  } catch {
+    return false;
+  }
+}
+
 function loadLocalSettings(key: string): Settings | null {
   try {
     // Fall back to the pre-auth global key so rates saved before per-user
@@ -247,6 +267,11 @@ export default function PricingStudio({ materials, designId }: Props) {
   );
   const faceUrls = useFaceUrls(materials.map((m) => m.face_path));
 
+  const SETTINGS_SAVE_ERROR =
+    "Couldn't save settings to your account — they're kept on this device for now.";
+  const settingsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSettings = useRef<Settings | null>(null);
+
   // --- settings: DB first, localStorage as fallback (and one-time migration
   // source for pre-0009 users, whose only copy is local) ---
   useEffect(() => {
@@ -256,7 +281,19 @@ export default function PricingStudio({ materials, designId }: Props) {
       try {
         const remote = await loadPricingSettings();
         if (cancelled) return;
-        if (remote) {
+        if (remote && local && hasUnsavedSettings(settingsKey)) {
+          // An earlier save of these edits failed: they are newer than the
+          // account's copy, so keep them and try the save again.
+          setSettings(local);
+          savePricingSettings(local)
+            .then(() => {
+              // Unless an edit made meanwhile has marked a newer copy.
+              if (!pendingSettings.current) markSettingsUnsaved(settingsKey, false);
+            })
+            .catch(() => {
+              if (!cancelled) setError(SETTINGS_SAVE_ERROR);
+            });
+        } else if (remote) {
           const merged = { ...DEFAULT_SETTINGS, ...remote };
           setSettings(merged);
           try {
@@ -283,14 +320,13 @@ export default function PricingStudio({ materials, designId }: Props) {
 
   // Debounced DB write so typing in a template doesn't upsert per keystroke;
   // localStorage is written synchronously as the safety net in between.
-  const SETTINGS_SAVE_ERROR =
-    "Couldn't save settings to your account — they're kept on this device for now.";
-  const settingsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingSettings = useRef<Settings | null>(null);
   const flushSettings = (next: Settings) =>
     savePricingSettings(next)
       .then(() => {
-        if (pendingSettings.current === next) pendingSettings.current = null;
+        if (pendingSettings.current === next) {
+          pendingSettings.current = null;
+          markSettingsUnsaved(settingsKey, false);
+        }
         // A transient failure shouldn't leave the banner up after a save lands.
         setError((e) => (e === SETTINGS_SAVE_ERROR ? "" : e));
       })
@@ -303,6 +339,7 @@ export default function PricingStudio({ materials, designId }: Props) {
     } catch {
       // losing the cache is fine
     }
+    markSettingsUnsaved(settingsKey, true);
     pendingSettings.current = next;
     if (settingsSaveTimer.current) clearTimeout(settingsSaveTimer.current);
     settingsSaveTimer.current = setTimeout(() => flushSettings(next), 800);
@@ -320,7 +357,9 @@ export default function PricingStudio({ materials, designId }: Props) {
       // after an edit doesn't drop it.
       if (settingsSaveTimer.current) clearTimeout(settingsSaveTimer.current);
       if (pendingSettings.current)
-        savePricingSettings(pendingSettings.current).catch(() => {});
+        savePricingSettings(pendingSettings.current)
+          .then(() => markSettingsUnsaved(settingsKey, false))
+          .catch(() => {});
     },
     []
   );
