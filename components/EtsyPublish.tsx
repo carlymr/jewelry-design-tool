@@ -149,10 +149,11 @@ interface Props {
   updateSettings: (fields: Partial<PricingSettings>) => void;
   /** The design's package from its shipping preset or override (GRA-65). */
   shipping: ResolvedShipping;
-  /** The design's link is to a listing that is live on Etsy, so a new draft
-   * leaves it alone (GRA-74); otherwise the new draft becomes the link. */
+  /** The design's link is taken to be a listing that is live on Etsy, so a
+   * new draft leaves it alone (GRA-74). */
   keepsLink: boolean;
-  onPublished: (result: EtsyPublishResult) => void;
+  /** Links the design to its new draft. Not called when `keepsLink`. */
+  linkDraft: (result: EtsyPublishResult) => void;
 }
 
 const selectClass =
@@ -167,7 +168,7 @@ export default function EtsyPublish({
   updateSettings,
   shipping,
   keepsLink,
-  onPublished,
+  linkDraft,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -238,7 +239,7 @@ export default function EtsyPublish({
       !confirm(
         keepsLink
           ? "This design links to its live Etsy listing. Create another draft? The design stays linked to the live listing."
-          : "This design already links to an Etsy draft. Create another? The design will link to the new draft instead."
+          : "This design already links to an Etsy listing. Create another draft? The design will link to the new draft instead of the listing it links to now."
       )
     )
       return;
@@ -274,7 +275,7 @@ export default function EtsyPublish({
       setResult(res);
       setKeptLink(keepsLink);
       setShowForm(false);
-      onPublished(res);
+      if (!keepsLink) linkDraft(res);
     } catch (e) {
       const message = (e instanceof Error ? e.message : "Publishing failed").replace(/\.$/, "");
       // A 4xx means the request was rejected before any draft existed (the
@@ -480,7 +481,9 @@ export default function EtsyPublish({
             Open it in Etsy&apos;s listing editor
             <ExternalLink className="w-3 h-3 ml-1" />
           </a>
-          {keptLink && " This design still links to its live listing."}
+          {keptLink && (
+            <p className="mt-1">This design is still linked to its live listing, not to this draft.</p>
+          )}
           {result.photo_errors.length > 0 && (
             <ul className="mt-1 text-amber-800 list-disc pl-5">
               {result.photo_errors.map((e) => (

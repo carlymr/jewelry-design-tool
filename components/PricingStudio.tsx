@@ -414,8 +414,9 @@ export default function PricingStudio({ materials, designId }: Props) {
   // picker, URL field or publish panel unless it's already linked. The listing
   // itself can still be drafted, and changing the status brings them back.
   const keeping = status === "keeping";
-  // The link is to a listing that is live, which another draft must not
-  // replace (GRA-74). A link on an unlisted piece is to an earlier draft.
+  // Another draft must not replace the link to a live listing (GRA-74).
+  // Status is the test: a linked piece that is Listed or Sold is taken to be
+  // live, and a link at any other status to be an earlier draft.
   const linkIsLive = !!design?.etsy_listing_url && isLiveOnEtsy(status);
 
   useEffect(() => {
@@ -1436,10 +1437,7 @@ export default function PricingStudio({ materials, designId }: Props) {
                   updateSettings={updateSettings}
                   shipping={resolvedShipping}
                   keepsLink={linkIsLive}
-                  onPublished={(res) => {
-                    // A piece that is live on Etsy keeps the link to its
-                    // listing; the new draft is reached from the result.
-                    if (linkIsLive) return;
+                  linkDraft={(res) => {
                     // Link the design to its new draft; status stays as-is
                     // until the piece is actually live on Etsy.
                     patchDesign(design.id, { etsy_listing_url: res.listing_url }).catch((e) =>
