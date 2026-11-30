@@ -270,10 +270,12 @@ export async function matchImportRows(
  * re-upload or the from-scratch re-import. A matched row with no order, or
  * from this same order, is the same stock: its count is replaced by the
  * receipt's. A row from a different order is a genuine re-order: the count
- * is added, and what the row held before is kept in its source, because the
- * row now belongs to this order and importing the receipt again must come to
- * the same total rather than the receipt's count alone. Provenance always
- * follows the latest receipt. */
+ * is added, and what the row held before is kept in its source
+ * (`prior_quantity`), because the row now belongs to this order. Importing
+ * the receipt again then comes to that earlier count plus the receipt's, not
+ * the receipt's alone. Only the row's latest order is rebuilt this way, and a
+ * count corrected by hand since is overwritten, as any same-order re-import
+ * always did. Provenance always follows the latest receipt. */
 export async function importMaterials(
   rows: NewMaterial[],
   orderId: string
@@ -287,30 +289,30 @@ export async function importMaterials(
       inserts.push({ ...row, order_id: orderId });
       return;
     }
-    const reorder = !!match.order_id && match.order_id !== orderId;
+    const lot = match.is_lot || !!row.is_lot;
     // Stock from before this order: the row's whole count on a re-order, or
     // what was recorded when this order first restocked it.
-    const prior = reorder
-      ? { quantity: Number(match.quantity), unit_cost: Number(match.unit_cost) }
-      : match.order_id && match.source?.prior_quantity
-        ? {
-            quantity: match.source.prior_quantity,
-            unit_cost: match.source.prior_unit_cost ?? row.unit_cost,
-          }
-        : null;
+    let prior: { quantity: number; unit_cost: number } | null = null;
+    if (match.order_id && match.order_id !== orderId) {
+      prior = { quantity: Number(match.quantity), unit_cost: Number(match.unit_cost) };
+    } else if (match.source?.prior_quantity) {
+      prior = {
+        quantity: match.source.prior_quantity,
+        unit_cost: match.source.prior_unit_cost ?? row.unit_cost,
+      };
+    }
     const quantity = (prior?.quantity ?? 0) + row.quantity;
     // A lot's quantity × unit_cost is what was paid, so a restocked lot takes
     // the blended rate; anything else is costed at the latest receipt's.
     const unit_cost =
-      prior && (match.is_lot || row.is_lot) && quantity > 0
+      prior && lot && quantity > 0
         ? (prior.quantity * prior.unit_cost + row.quantity * row.unit_cost) / quantity
         : row.unit_cost;
     const source = row.source
       ? {
           ...row.source,
-          ...(prior
-            ? { prior_quantity: prior.quantity, prior_unit_cost: prior.unit_cost }
-            : {}),
+          ...(prior ? { prior_quantity: prior.quantity } : {}),
+          ...(prior && lot ? { prior_unit_cost: prior.unit_cost } : {}),
         }
       : null;
     updates.push(
