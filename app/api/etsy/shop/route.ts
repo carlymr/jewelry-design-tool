@@ -10,7 +10,7 @@ import type { EtsyShopInfo } from "@/lib/etsy";
 
 // GET: whether the caller has connected an Etsy shop, plus the choices the
 // publish form needs from it (shipping and processing profiles, return
-// policies, jewelry categories). DELETE: disconnect.
+// policies, shop sections, jewelry categories). DELETE: disconnect.
 
 interface Paged<T> {
   results: T[];
@@ -48,10 +48,10 @@ export async function GET(request: NextRequest) {
     if (!access) return NextResponse.json({ connected: false } satisfies EtsyShopInfo);
     const { accessToken, shopId } = access;
     const auth = { accessToken };
-    // Processing profiles and return policies are optional on a draft; a
+    // Processing profiles, return policies and sections are optional on a draft; a
     // refusal there shouldn't take the whole panel down.
     const optional = <T,>(p: Promise<Paged<T>>) => p.catch((): Paged<T> => ({ results: [] }));
-    const [shop, shipping, readiness, returns, categories] = await Promise.all([
+    const [shop, shipping, readiness, returns, sections, categories] = await Promise.all([
       etsyFetch<{ shop_name: string }>(`/application/shops/${shopId}`, auth),
       etsyFetch<
         Paged<{ shipping_profile_id: number; title: string; is_deleted?: boolean; profile_type?: string }>
@@ -69,6 +69,12 @@ export async function GET(request: NextRequest) {
           Paged<{ return_policy_id: number; accepts_returns: boolean; accepts_exchanges: boolean; return_deadline: number | null }>
         >(`/application/shops/${shopId}/policies/return`, auth)
       ),
+      optional(
+        etsyFetch<Paged<{ shop_section_id: number; title: string; rank: number }>>(
+          `/application/shops/${shopId}/sections`,
+          auth
+        )
+      ),
       loadJewelryCategories(),
     ]);
     const info: EtsyShopInfo = {
@@ -81,6 +87,9 @@ export async function GET(request: NextRequest) {
           label: p.title,
           calculated: p.profile_type === "calculated",
         })),
+      sections: [...sections.results]
+        .sort((a, b) => a.rank - b.rank)
+        .map((s) => ({ id: s.shop_section_id, label: s.title })),
       processing_profiles: readiness.results.map((r) => ({
         id: r.readiness_state_id,
         label: [

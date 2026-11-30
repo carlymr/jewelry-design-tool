@@ -23,6 +23,10 @@ export interface PricingSettings {
   /** Category per piece type, since necklaces and bracelets file differently. */
   etsy_category_necklace: string;
   etsy_category_bracelet: string;
+  /** Shop section per piece type, like the category. Missing on settings
+   * saved before it existed (defaults fill it in). */
+  etsy_section_necklace: string;
+  etsy_section_bracelet: string;
   /** The one package the publish form remembered before shipping presets
    * (GRA-65). No longer written; `presetsFrom()` reads it as a first preset
    * until `shipping_presets` exists. */

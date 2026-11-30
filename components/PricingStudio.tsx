@@ -109,6 +109,8 @@ const DEFAULT_SETTINGS: Settings = {
   etsy_return_policy_id: "",
   etsy_category_necklace: "",
   etsy_category_bracelet: "",
+  etsy_section_necklace: "",
+  etsy_section_bracelet: "",
   etsy_item_weight: "",
   etsy_item_weight_unit: "oz",
   etsy_item_length: "",

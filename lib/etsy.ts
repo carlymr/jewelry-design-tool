@@ -29,6 +29,8 @@ export type EtsyShopInfo =
       shipping_profiles: EtsyShippingProfile[];
       processing_profiles: EtsyOption[];
       return_policies: EtsyOption[];
+      /** The shop's sections, in the shop's own order. */
+      sections: EtsyOption[];
       /** Leaf jewelry categories, path relative to Jewelry ("Necklaces > Beaded Necklaces"). */
       categories: { id: number; path: string }[];
     };
@@ -43,6 +45,8 @@ export interface EtsyPublishRequest {
   shipping_profile_id: number;
   readiness_state_id?: number;
   return_policy_id?: number;
+  /** The shop section to file the listing under; left out for none. */
+  shop_section_id?: number;
   package?: EtsyPackage;
   /** Always "i_did": this app publishes the owner's handmade pieces. */
   who_made: "i_did";
