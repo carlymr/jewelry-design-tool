@@ -140,12 +140,15 @@ interface Props {
   designId: string;
 }
 
+/** The piece's Etsy listing is (or was) public, not a draft. */
+const isLiveOnEtsy = (status: DesignStatus) => status === "listed" || status === "sold";
+
 /** Where the picker row's Etsy link goes: the public listing once the piece
  * is live, the seller's listing editor before that, since a published draft's
  * public URL is a "not found" page until it's activated. */
 function etsyLinkHref(url: string, status: DesignStatus): string {
   const id = /etsy\.com\/listing\/(\d+)/.exec(url)?.[1];
-  return id && status !== "listed" && status !== "sold"
+  return id && !isLiveOnEtsy(status)
     ? `https://www.etsy.com/your/shops/me/listing-editor/edit/${id}`
     : url;
 }
@@ -411,6 +414,9 @@ export default function PricingStudio({ materials, designId }: Props) {
   // picker, URL field or publish panel unless it's already linked. The listing
   // itself can still be drafted, and changing the status brings them back.
   const keeping = status === "keeping";
+  // The link is to a listing that is live, which another draft must not
+  // replace (GRA-74). A link on an unlisted piece is to an earlier draft.
+  const linkIsLive = !!design?.etsy_listing_url && isLiveOnEtsy(status);
 
   useEffect(() => {
     setEtsyUrlInput(design?.etsy_listing_url ?? "");
@@ -1429,7 +1435,11 @@ export default function PricingStudio({ materials, designId }: Props) {
                   settings={settings}
                   updateSettings={updateSettings}
                   shipping={resolvedShipping}
+                  keepsLink={linkIsLive}
                   onPublished={(res) => {
+                    // A piece that is live on Etsy keeps the link to its
+                    // listing; the new draft is reached from the result.
+                    if (linkIsLive) return;
                     // Link the design to its new draft; status stays as-is
                     // until the piece is actually live on Etsy.
                     patchDesign(design.id, { etsy_listing_url: res.listing_url }).catch((e) =>

@@ -149,6 +149,9 @@ interface Props {
   updateSettings: (fields: Partial<PricingSettings>) => void;
   /** The design's package from its shipping preset or override (GRA-65). */
   shipping: ResolvedShipping;
+  /** The design's link is to a listing that is live on Etsy, so a new draft
+   * leaves it alone (GRA-74); otherwise the new draft becomes the link. */
+  keepsLink: boolean;
   onPublished: (result: EtsyPublishResult) => void;
 }
 
@@ -163,12 +166,16 @@ export default function EtsyPublish({
   settings,
   updateSettings,
   shipping,
+  keepsLink,
   onPublished,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [result, setResult] = useState<EtsyPublishResult | null>(null);
+  // Whether the draft in `result` left the design's link alone. Kept with the
+  // result because the design's status can change while it is on screen.
+  const [keptLink, setKeptLink] = useState(false);
 
   const isBracelet = design.target_length_mm < NECKLACE_MIN_MM;
   const categoryKey = isBracelet ? "etsy_category_bracelet" : "etsy_category_necklace";
@@ -228,7 +235,11 @@ export default function EtsyPublish({
   const publish = async () => {
     if (
       design.etsy_listing_url &&
-      !confirm("This design already links to an Etsy listing. Create another draft anyway?")
+      !confirm(
+        keepsLink
+          ? "This design links to its live Etsy listing. Create another draft? The design stays linked to the live listing."
+          : "This design already links to an Etsy draft. Create another? The design will link to the new draft instead."
+      )
     )
       return;
     setBusy(true);
@@ -261,6 +272,7 @@ export default function EtsyPublish({
         photo_paths: photoPaths,
       });
       setResult(res);
+      setKeptLink(keepsLink);
       setShowForm(false);
       onPublished(res);
     } catch (e) {
@@ -468,6 +480,7 @@ export default function EtsyPublish({
             Open it in Etsy&apos;s listing editor
             <ExternalLink className="w-3 h-3 ml-1" />
           </a>
+          {keptLink && " This design still links to its live listing."}
           {result.photo_errors.length > 0 && (
             <ul className="mt-1 text-amber-800 list-disc pl-5">
               {result.photo_errors.map((e) => (
