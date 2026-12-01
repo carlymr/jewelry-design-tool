@@ -320,6 +320,8 @@ export interface EtsyListing {
   title: string;
   description: string;
   url: string;
+  /** Etsy's listing state is sold_out. */
+  sold: boolean;
   tags: string[];
   materials: string[];
   /** In the shop's currency, as a decimal amount; null when Etsy sends no
@@ -343,6 +345,7 @@ export async function ownedListing(
       title: string;
       description: string;
       url: string;
+      state?: string;
       tags?: string[];
       materials?: string[];
       price?: { amount: number; divisor: number };
@@ -355,6 +358,7 @@ export async function ownedListing(
     title: listing.title,
     description: listing.description,
     url: listing.url,
+    sold: listing.state === "sold_out",
     tags: listing.tags ?? [],
     materials: listing.materials ?? [],
     // Etsy sends money as an integer amount over a divisor (1999 / 100).
