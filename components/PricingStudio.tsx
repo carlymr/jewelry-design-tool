@@ -494,7 +494,7 @@ export default function PricingStudio({ materials, designId }: Props) {
     }
   };
 
-  const saveEtsyUrl = async (value = etsyUrlInput) => {
+  const saveEtsyUrl = async (value = etsyUrlInput, sold = false) => {
     if (!design) return;
     const url = value.trim();
     if (url === (design.etsy_listing_url ?? "")) return;
@@ -504,12 +504,17 @@ export default function PricingStudio({ materials, designId }: Props) {
     }
     setError("");
     try {
-      // Linking a listing implies the piece is listed, unless it's already sold.
+      // Linking a listing implies the piece is listed, unless it's already
+      // sold; linking a sold-out listing implies it sold. A piece being kept
+      // or archived keeps its status.
+      const unsold = status === "design" || status === "construction" || status === "finished";
       await patchDesign(design.id, {
         etsy_listing_url: url || null,
-        ...(url && (status === "design" || status === "construction" || status === "finished")
-          ? { status: "listed" as const }
-          : {}),
+        ...(url && sold && (unsold || status === "listed")
+          ? { status: "sold" as const }
+          : url && unsold
+            ? { status: "listed" as const }
+            : {}),
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save the Etsy link");
@@ -548,7 +553,7 @@ export default function PricingStudio({ materials, designId }: Props) {
       return;
     }
     setPickingListing(false);
-    saveEtsyUrl(picked.url);
+    saveEtsyUrl(picked.url, picked.sold);
   };
 
   const unlinkListing = () => {

@@ -50,6 +50,8 @@ interface Props {
    * as the design's listing so pricing starts from the current text (GRA-58). */
   initialName?: string;
   etsyListing?: DesignListing;
+  /** The listing is sold out on Etsy: the design is saved as Sold, not Listed. */
+  etsySold?: boolean;
   /** The import queue item these photos came from (GRA-54), removed once the
    * design is saved. */
   queueItem?: ImportQueueItem;
@@ -73,6 +75,7 @@ export default function PieceImport({
   etsyListingUrl,
   initialName,
   etsyListing,
+  etsySold = false,
   queueItem,
   variant = "dialog",
 }: Props) {
@@ -320,11 +323,12 @@ export default function PieceImport({
       let design = created.design;
       let linkError: string | null = null;
       if (etsyListingUrl) {
-        // The piece is already on Etsy, so it goes straight to Listed.
+        // The piece is already on Etsy, so it goes straight to Listed, or to
+        // Sold when its listing has sold out.
         try {
           design = await updateDesign(design.id, {
             etsy_listing_url: etsyListingUrl,
-            status: "listed",
+            status: etsySold ? "sold" : "listed",
             ...(etsyListing ? { listing: etsyListing } : {}),
           });
         } catch (e) {

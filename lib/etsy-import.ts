@@ -15,6 +15,9 @@ export interface EtsyOrigin {
    * when the listing has no single price: a $0 listing would show as the
    * price and fail to publish. */
   listing: DesignListing | null;
+  /** The listing was sold out on Etsy, so the design is filed as Sold rather
+   * than Listed. Missing on items queued before this existed. */
+  sold?: boolean;
 }
 
 export interface EtsySeed {
@@ -55,6 +58,7 @@ export async function loadEtsySeed(listingId: number): Promise<EtsySeed> {
     origin: {
       url: detail.url,
       name: detail.title.slice(0, 120),
+      sold: detail.sold,
       listing:
         detail.price && detail.price > 0
           ? {
