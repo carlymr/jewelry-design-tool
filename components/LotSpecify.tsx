@@ -5,6 +5,15 @@ import { X } from "lucide-react";
 import { PhotoFillButton, PhotoFillSummary } from "@/components/PhotoReview";
 import { replaceMaterialFace, specifyFromLot, updateMaterial } from "@/lib/materials";
 import type { PhotoAnalysis } from "@/lib/photo-analysis";
+import { VisualFields } from "@/components/MaterialFields";
+import {
+  applyDraftFields,
+  parseDraftSize,
+  visualDraftOf,
+  visualFromDraft,
+  type VisualDraft,
+  type VisualField,
+} from "@/lib/visual-draft";
 import { generateVisualForName } from "@/lib/visuals";
 import { lotAllocation, lotItemName, lotPrice, toCents } from "@/lib/lots";
 import { CATEGORIES, PLACEABLE_CATEGORIES, type Material } from "@/lib/types";
@@ -15,6 +24,14 @@ import { CATEGORIES, PLACEABLE_CATEGORIES, type Material } from "@/lib/types";
 // specifies one more material from it.
 
 const money = (n: number) => `$${n.toFixed(2)}`;
+
+const emptyLook = (): VisualDraft => ({
+  shape: "round",
+  length_mm: "",
+  width_mm: "",
+  drill: "",
+  outline: "",
+});
 
 /** What a lot cost, how much of that its specified items have claimed, and
  * the items themselves. */
@@ -107,6 +124,19 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
   // and its visual replaces the one from the name.
   const [photo, setPhoto] = useState<{ analysis: PhotoAnalysis; photo: File } | null>(null);
   const [readingPhoto, setReadingPhoto] = useState(false);
+  // Shape, size, drill and outline: the photo's reading to correct, or
+  // overrides for the visual generated from the name (only touched fields).
+  const [look, setLook] = useState<VisualDraft>(emptyLook);
+  const touched = useRef(new Set<VisualField>());
+  const setLookDraft = (patch: Partial<VisualDraft>, field: VisualField) => {
+    touched.current.add(field);
+    setLook((d) => ({ ...d, ...patch }));
+  };
+  const clearPhoto = () => {
+    setPhoto(null);
+    setLook(emptyLook());
+    touched.current.clear();
+  };
   // "Touched" means the owner typed a value that's still there: clearing a
   // field hands it back to the derivation.
   const shareTouched = useRef(false);
@@ -158,6 +188,8 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
   // count goes through handleQuantity so the share and cost follow it.
   const takePhoto = (analysis: PhotoAnalysis, file: File) => {
     setPhoto({ analysis, photo: file });
+    setLook(visualDraftOf(analysis.visual));
+    touched.current.clear();
     const typed = form.name.trim() !== lotItemName(lot.name).trim();
     setDraft({ name: typed ? form.name : analysis.name, category: analysis.category });
     if (analysis.count !== null) handleQuantity(String(analysis.count));
@@ -176,16 +208,19 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
       if (Number.isNaN(cost) || cost < 0) {
         throw new Error("Enter the cost this material takes from the lot (0 is fine)");
       }
+      // Checked before the row is created.
+      const fromPhoto = photo ? visualFromDraft(photo.analysis.visual, look) : null;
+      if (!photo && withVisual && touched.current.has("size")) parseDraftSize(look);
       const row = await specifyFromLot(lot, {
         name,
         category: form.category,
         quantity,
         unit_type: form.unit_type.trim() || "piece",
         lot_cost: cost,
-        visual: photo?.analysis.visual ?? null,
+        visual: fromPhoto,
       });
       let visualError: string | null = null;
-      if (photo && photo.analysis.visual.shape === "cabochon") {
+      if (photo && fromPhoto?.shape === "cabochon") {
         try {
           await replaceMaterialFace(row, photo.photo);
         } catch (e) {
@@ -194,7 +229,11 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
       } else if (!photo && withVisual) {
         try {
           const visual = await generateVisualForName(row.id, name);
-          if (visual) await updateMaterial(row.id, { visual });
+          if (visual) {
+            await updateMaterial(row.id, {
+              visual: applyDraftFields(visual, look, touched.current),
+            });
+          }
         } catch (e) {
           visualError = e instanceof Error ? e.message : "unknown error";
         }
@@ -203,7 +242,7 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
       if (visualError) onError(`Added ${name}, but the visual failed: ${visualError}`);
       if (another) {
         setAdded((n) => n + 1);
-        setPhoto(null);
+        clearPhoto();
         shareTouched.current = false;
         costTouched.current = false;
         setForm(emptyDraft());
@@ -301,7 +340,7 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
                 <PhotoFillSummary
                   analysis={photo.analysis}
                   photo={photo.photo}
-                  onClear={() => setPhoto(null)}
+                  onClear={clearPhoto}
                   disabled={busy}
                 />
               </div>
@@ -407,6 +446,16 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
             />
             Generate visual from name
           </label>
+          )}
+          {(photo || withVisual) && (
+            <>
+              {!photo && (
+                <p className="text-xs text-gray-500 -mb-1">
+                  Shape and size come from the name. Set any of them here to override it.
+                </p>
+              )}
+              <VisualFields draft={look} onChange={setLookDraft} busy={busy} />
+            </>
           )}
 
           {error && (

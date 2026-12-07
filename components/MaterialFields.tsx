@@ -1,0 +1,369 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { ArrowLeftRight } from "lucide-react";
+import {
+  CAB_OUTLINES,
+  CAB_OUTLINE_LABELS,
+  DRILL_LABELS,
+  DRILL_TYPES,
+  type CabOutline,
+  type DrillType,
+} from "@/lib/bead-visual";
+import { toCents } from "@/lib/lots";
+import {
+  CHAIN_ELEMENT_MM,
+  draftHangs,
+  mmText,
+  SHAPE_GROUPS,
+  type VisualDraft,
+  type VisualField,
+  type VisualShape,
+} from "@/lib/visual-draft";
+
+export type { VisualField };
+import { CATEGORIES } from "@/lib/types";
+
+// The fields of a material, shared by the detail modal (GRA-35), the Add
+// material modal and specifying from a lot, so every surface that creates
+// or edits a material offers the same things in the same way. Controlled:
+// each surface keeps its own draft and decides what to save.
+
+export const fieldClass =
+  "w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:ring-purple-500 focus:border-purple-500 disabled:bg-gray-100";
+
+/** Numeric fields stay raw text while editing — binding a parsed number back
+ * to the input eats in-progress entries like "0." before the decimals are typed. */
+export interface StockDraft {
+  category: string;
+  unit_cost: string;
+  unit_type: string;
+  quantity: string;
+  /** An unsorted assortment whose contents are specified as other rows. */
+  is_lot: boolean;
+  /** Lots only: what the whole parcel cost. The price is what the owner
+   * knows; unit_cost is derived from it on save, so resizing a parcel
+   * (100 carat → 3 pieces) keeps what was paid instead of the old rate. */
+  lot_price: string;
+}
+
+/** Validated numbers from a stock draft. `generic` rows keep no stock, so
+ * their quantity comes back null and is left alone. */
+export function parseStockDraft(
+  d: StockDraft,
+  generic = false
+): { quantity: number | null; unit_cost: number } {
+  const quantity = generic ? null : parseFloat(d.quantity);
+  if (quantity !== null && (Number.isNaN(quantity) || quantity < 0)) {
+    throw new Error(`${d.is_lot ? "Lot size" : "Stock"} must be a non-negative number`);
+  }
+  if (d.is_lot) {
+    const price = parseFloat(d.lot_price);
+    if (Number.isNaN(price) || price < 0) throw new Error("Lot price must be a non-negative number");
+    if (!(quantity! > 0)) throw new Error("A lot's size must be positive");
+    return { quantity, unit_cost: price / quantity! };
+  }
+  const unit_cost = d.unit_cost.trim() === "" ? 0 : parseFloat(d.unit_cost);
+  if (Number.isNaN(unit_cost) || unit_cost < 0) throw new Error("Cost must be a non-negative number");
+  return { quantity, unit_cost };
+}
+
+/** Category, cost (or a lot's whole price), unit and stock. */
+export function StockFields({
+  draft,
+  onChange,
+  busy,
+  generic = false,
+}: {
+  draft: StockDraft;
+  onChange: (patch: Partial<StockDraft>) => void;
+  busy: boolean;
+  /** A generic finding keeps no stock (GRA-17). */
+  generic?: boolean;
+}) {
+  const lot = draft.is_lot;
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <label className="block text-xs text-gray-600">
+        Category
+        <select
+          value={draft.category}
+          onChange={(e) => onChange({ category: e.target.value })}
+          disabled={busy}
+          className={`${fieldClass} mt-1 bg-white`}
+        >
+          {CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </label>
+      {lot ? (
+        <label className="block text-xs text-gray-600">
+          Lot price ($, whole parcel)
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={draft.lot_price}
+            onChange={(e) => onChange({ lot_price: e.target.value })}
+            disabled={busy}
+            className={`${fieldClass} mt-1`}
+          />
+          <span className="block mt-0.5 text-gray-500">
+            {(() => {
+              const price = parseFloat(draft.lot_price);
+              const qty = parseFloat(draft.quantity);
+              return price >= 0 && qty > 0
+                ? `= $${(price / qty).toFixed(4)} per ${draft.unit_type.trim() || "unit"}`
+                : "Per-unit cost follows from the price and size.";
+            })()}
+          </span>
+        </label>
+      ) : (
+        <label className="block text-xs text-gray-600">
+          Cost per unit ($)
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={draft.unit_cost}
+            onChange={(e) => onChange({ unit_cost: e.target.value })}
+            disabled={busy}
+            className={`${fieldClass} mt-1`}
+          />
+        </label>
+      )}
+      <label className="block text-xs text-gray-600">
+        Unit
+        <input
+          type="text"
+          value={draft.unit_type}
+          onChange={(e) => onChange({ unit_type: e.target.value })}
+          disabled={busy}
+          className={`${fieldClass} mt-1`}
+        />
+      </label>
+      {generic ? (
+        <p className="text-xs text-gray-500 self-end pb-1.5">Generic finding — no stock tracked.</p>
+      ) : (
+        <label className="block text-xs text-gray-600">
+          {lot ? `Lot size (${draft.unit_type.trim() || "units"} as sold)` : "In stock"}
+          <input
+            type="number"
+            min="0"
+            value={draft.quantity}
+            onChange={(e) => onChange({ quantity: e.target.value })}
+            disabled={busy}
+            className={`${fieldClass} mt-1`}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** The "this is a lot" box. Ticking carries the figure across: the row's
+ * total becomes the lot price, or the lot price spreads back over units. */
+export function LotToggle({
+  draft,
+  onChange,
+  busy,
+  locked,
+}: {
+  draft: StockDraft;
+  onChange: (patch: Partial<StockDraft>) => void;
+  busy: boolean;
+  /** Why the box can't change, if it can't (from a lot, or has items). */
+  locked?: string | null;
+}) {
+  return (
+    <label
+      className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer"
+      title={
+        locked ??
+        "An unsorted assortment (a bag of mixed beads, a parcel of uncounted stones): never placed on the board itself; what it held is specified as separate materials"
+      }
+    >
+      <input
+        type="checkbox"
+        checked={draft.is_lot}
+        disabled={busy || !!locked}
+        onChange={(e) => {
+          const qty = parseFloat(draft.quantity);
+          const cost = parseFloat(draft.unit_cost);
+          const price = parseFloat(draft.lot_price);
+          onChange({
+            is_lot: e.target.checked,
+            ...(e.target.checked
+              ? { lot_price: (qty >= 0 && cost >= 0 ? toCents(qty * cost) : 0).toFixed(2) }
+              : qty > 0 && price >= 0
+                ? { unit_cost: String(price / qty) }
+                : {}),
+          });
+        }}
+        className="rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+      />
+      This is a lot — stock above is the parcel size as sold
+    </label>
+  );
+}
+
+/** Field labels for the two axes, by what the shape stores in them. */
+function sizeLabels(shape: VisualShape): { length: string; width: string } {
+  switch (shape) {
+    case "cabochon":
+      return { length: "Length (mm)", width: "Width (mm)" };
+    case "bezel":
+      return { length: "Recess length (mm)", width: "Recess width (mm)" };
+    case "chain":
+      return { length: "Per element (mm)", width: "Link width (mm)" };
+    default:
+      return { length: "Along strand (mm)", width: "Across (mm)" };
+  }
+}
+
+/** Shape, size (with a swap), drill and face outline. `onChange` names which
+ * field the owner touched, so a surface can let a typed value outrank a
+ * generated one. */
+export function VisualFields({
+  draft,
+  onChange,
+  busy,
+  turnControl,
+}: {
+  draft: VisualDraft;
+  onChange: (patch: Partial<VisualDraft>, field: VisualField) => void;
+  busy: boolean;
+  /** How a hanging stone is turned (the detail modal writes it at once). */
+  turnControl?: ReactNode;
+}) {
+  const fixedLength = draft.shape === "chain";
+  const labels = sizeLabels(draft.shape);
+  const hangs = draftHangs(draft);
+  const outlined = draft.shape === "cabochon" || draft.shape === "bezel";
+
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <label className="block text-xs text-gray-600">
+        Shape
+        <select
+          value={draft.shape}
+          onChange={(e) => {
+            const shape = e.target.value as VisualShape;
+            onChange(
+              shape === "chain" ? { shape, length_mm: mmText(CHAIN_ELEMENT_MM) } : { shape },
+              "shape"
+            );
+          }}
+          disabled={busy}
+          className={`${fieldClass} mt-1 bg-white`}
+        >
+          {SHAPE_GROUPS.map((g) => (
+            <optgroup key={g.label} label={g.label}>
+              {g.shapes.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      {outlined ? (
+        <label className="block text-xs text-gray-600">
+          {draft.shape === "bezel" ? "Recess shape" : "Face shape"}
+          <select
+            value={draft.outline}
+            onChange={(e) => onChange({ outline: e.target.value as CabOutline | "" }, "outline")}
+            disabled={busy}
+            className={`${fieldClass} mt-1 bg-white`}
+          >
+            <option value="">Not recorded (oval)</option>
+            {CAB_OUTLINES.map((o) => (
+              <option key={o} value={o}>
+                {CAB_OUTLINE_LABELS[o]}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <span />
+      )}
+      <div className="col-span-2">
+        <div className="flex items-end gap-2">
+          <label className="block text-xs text-gray-600 flex-1">
+            {labels.width}
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              value={draft.width_mm}
+              onChange={(e) => onChange({ width_mm: e.target.value }, "size")}
+              disabled={busy}
+              className={`${fieldClass} mt-1`}
+            />
+          </label>
+          {/* A hanging cabochon turns on the string instead; see Turned on the string. */}
+          {!hangs && (
+            <button
+              type="button"
+              onClick={() =>
+                onChange({ length_mm: draft.width_mm, width_mm: draft.length_mm }, "size")
+              }
+              disabled={busy || fixedLength}
+              className="p-1.5 mb-0.5 text-gray-400 hover:text-purple-600 disabled:opacity-40 shrink-0"
+              title={`Swap ${labels.width.toLowerCase()} and ${labels.length.toLowerCase()}`}
+              aria-label={`Swap ${labels.width} and ${labels.length}`}
+            >
+              <ArrowLeftRight className="w-4 h-4" />
+            </button>
+          )}
+          <label className="block text-xs text-gray-600 flex-1">
+            {labels.length}
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              value={draft.length_mm}
+              onChange={(e) => onChange({ length_mm: e.target.value }, "size")}
+              disabled={busy || fixedLength}
+              className={`${fieldClass} mt-1`}
+            />
+          </label>
+        </div>
+        <p className="mt-1 text-[11px] text-gray-500">
+          {fixedLength
+            ? "A placed chain element is always a 1-inch segment; only the link width is drawn."
+            : outlined
+              ? hangs
+                ? "Enter the stone's length (long side) and width. To change which way it hangs, use Turned on the string. Turning it doesn't change these numbers."
+                : draft.shape === "cabochon"
+                  ? "The length runs along the string through the hole. If it was entered the wrong way, swap the two."
+                  : "Length is the long axis, which hangs vertically."
+              : "“Along strand” is the direction the string passes through. If the bead is drawn turned the wrong way, swap the two."}
+        </p>
+      </div>
+      {draft.shape === "cabochon" && (
+        <label className="block text-xs text-gray-600">
+          Drill
+          <select
+            value={draft.drill}
+            onChange={(e) => onChange({ drill: e.target.value as DrillType | "" }, "drill")}
+            disabled={busy}
+            className={`${fieldClass} mt-1 bg-white`}
+          >
+            <option value="">Not recorded</option>
+            {DRILL_TYPES.map((d) => (
+              <option key={d} value={d}>
+                {DRILL_LABELS[d]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {turnControl}
+    </div>
+  );
+}

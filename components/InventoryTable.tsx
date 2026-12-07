@@ -16,7 +16,7 @@ import BeadSwatch from "@/components/BeadSwatch";
 import BeadFilters from "@/components/BeadFilters";
 import SearchField from "@/components/SearchField";
 import PhotoVisualButton from "@/components/PhotoVisualButton";
-import { PhotoFillButton, PhotoFillSummary } from "@/components/PhotoReview";
+import AddMaterialModal from "@/components/AddMaterial";
 import MaterialDetailModal from "@/components/MaterialDetail";
 import LotSpecifyModal from "@/components/LotSpecify";
 import LotBadge from "@/components/LotBadge";
@@ -24,10 +24,8 @@ import {
   addMaterials,
   deleteMaterial,
   NEW_MATERIAL_DEFAULTS,
-  replaceMaterialFace,
   updateMaterial,
 } from "@/lib/materials";
-import type { PhotoAnalysis } from "@/lib/photo-analysis";
 import { faceUrlOf, useFaceUrls } from "@/lib/material-faces";
 import { colorFamilyOf, formatSizeMm, sizeBucketOf } from "@/lib/bead-visual";
 import { isGeneric } from "@/lib/generic-catalog";
@@ -35,7 +33,6 @@ import { isFromLot, isLot, lotAllocation, lotPrice } from "@/lib/lots";
 import { tracksStock } from "@/lib/stock-use";
 import GenericBadge from "@/components/GenericBadge";
 import {
-  CATEGORIES,
   presentCategories,
   type Material,
   type NewMaterial,
@@ -44,12 +41,6 @@ import {
 type SortKey = "name" | "category" | "unit_cost" | "quantity";
 
 const PAGE_SIZE = 25;
-
-const EMPTY_FORM: NewMaterial = {
-  ...NEW_MATERIAL_DEFAULTS,
-  name: "",
-  category: "Beads",
-};
 
 interface Props {
   materials: Material[];
@@ -70,12 +61,7 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
   // Only the materials designs use more of than stock records.
   const [onlyShort, setOnlyShort] = useState(false);
   const [page, setPage] = useState(0);
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [addForm, setAddForm] = useState<NewMaterial>(EMPTY_FORM);
-  // A photo read for the new material (GRA-50): its visual is saved with the
-  // row, and a cabochon's photo becomes its face.
-  const [addPhoto, setAddPhoto] = useState<{ analysis: PhotoAnalysis; photo: File } | null>(null);
-  const [readingPhoto, setReadingPhoto] = useState(false);
+  const [adding, setAdding] = useState(false);
   // Which material's detail modal is open (id, so a post-save refresh flows
   // straight into the open modal instead of leaving it on a stale object).
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -177,53 +163,6 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
     } finally {
       setBusy(false);
     }
-  };
-
-  const handleAdd = () =>
-    run(async () => {
-      if (!addForm.name.trim()) throw new Error("Material name is required");
-      // For a lot the cost box holds the whole parcel's price; spread it
-      // over the size so quantity × unit_cost stays what was paid.
-      const lot = !!addForm.is_lot;
-      const quantity = lot && !(addForm.quantity > 0) ? 1 : addForm.quantity;
-      const unit_cost = lot ? addForm.unit_cost / quantity : addForm.unit_cost;
-      // A lot is never drawn, so a photo's visual doesn't go on one.
-      const photo = lot ? null : addPhoto;
-      const [row] = await addMaterials([
-        {
-          ...addForm,
-          name: addForm.name.trim(),
-          quantity,
-          unit_cost,
-          ...(photo ? { visual: photo.analysis.visual } : {}),
-        },
-      ]);
-      setAddForm(EMPTY_FORM);
-      setAddPhoto(null);
-      setShowAddForm(false);
-      if (row && photo && photo.analysis.visual.shape === "cabochon") {
-        try {
-          await replaceMaterialFace(row, photo.photo);
-        } catch (e) {
-          const reason = e instanceof Error ? e.message : "unknown error";
-          // run() skips the refresh on a throw, and the row does exist.
-          await onChanged();
-          throw new Error(`Added ${row.name}, but its face photo didn't save: ${reason}`);
-        }
-      }
-    });
-
-  // Fill the add form from a photo. A name the owner already typed is kept
-  // (it was sent as the name); stock is what the photo counted, since
-  // nothing uses a new material yet.
-  const takeAddPhoto = (analysis: PhotoAnalysis, photo: File) => {
-    setAddPhoto({ analysis, photo });
-    setAddForm((f) => ({
-      ...f,
-      name: f.name.trim() || analysis.name,
-      category: analysis.category,
-      ...(analysis.count !== null ? { quantity: analysis.count } : {}),
-    }));
   };
 
   const handleStockChange = (id: string, value: string) => {
@@ -365,7 +304,7 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
             }}
           />
           <button
-            onClick={() => setShowAddForm(!showAddForm)}
+            onClick={() => setAdding(true)}
             className="flex items-center px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700"
             aria-label="Add material"
             title="Add material"
@@ -379,98 +318,6 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
       {error && (
         <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg">
           <p className="text-red-700 text-sm">{error}</p>
-        </div>
-      )}
-
-      {showAddForm && (
-        <div className="mb-4 p-4 bg-white border border-purple-200 rounded-lg grid grid-cols-1 md:grid-cols-6 gap-3">
-          <input
-            type="text"
-            placeholder="Material name"
-            value={addForm.name}
-            onChange={(e) => setAddForm({ ...addForm, name: e.target.value })}
-            className="md:col-span-2 px-3 py-2 border border-gray-300 rounded-md text-sm"
-            autoFocus
-          />
-          <select
-            value={addForm.category}
-            onChange={(e) => setAddForm({ ...addForm, category: e.target.value })}
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm"
-          >
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            step="0.01"
-            min="0"
-            placeholder={addForm.is_lot ? "Lot price (whole parcel)" : "Cost per unit"}
-            value={addForm.unit_cost || ""}
-            onChange={(e) =>
-              setAddForm({ ...addForm, unit_cost: parseFloat(e.target.value) || 0 })
-            }
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm"
-          />
-          <input
-            type="number"
-            step="1"
-            min="0"
-            placeholder={addForm.is_lot ? "Lot size (e.g. 300 carat, 1 lot)" : "In stock"}
-            value={addForm.quantity || ""}
-            onChange={(e) =>
-              setAddForm({ ...addForm, quantity: parseFloat(e.target.value) || 0 })
-            }
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm"
-          />
-          <button
-            onClick={handleAdd}
-            disabled={busy || readingPhoto}
-            className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-gray-400 text-sm"
-          >
-            {busy ? "Saving..." : "Save"}
-          </button>
-          {!addForm.is_lot && (
-            <div className="md:col-span-6 flex flex-wrap items-center gap-2">
-              <PhotoFillButton
-                name={addForm.name}
-                disabled={busy}
-                onBusy={setReadingPhoto}
-                onResult={takeAddPhoto}
-                onError={setError}
-              />
-              {!addPhoto && (
-                <span className="text-xs text-gray-500">
-                  Fills in the name, type, count and look. Lay the pieces out beside a ruler for
-                  the best size and count.
-                </span>
-              )}
-              {addPhoto && (
-                <div className="flex-1 min-w-64">
-                  <PhotoFillSummary
-                    analysis={addPhoto.analysis}
-                    photo={addPhoto.photo}
-                    onClear={() => setAddPhoto(null)}
-                    disabled={busy}
-                  />
-                </div>
-              )}
-            </div>
-          )}
-          <label
-            className="md:col-span-6 inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer"
-            title="An unsorted assortment: enter the parcel as sold (its size and cost per unit), then specify what it held as separate materials"
-          >
-            <input
-              type="checkbox"
-              checked={!!addForm.is_lot}
-              onChange={(e) => setAddForm({ ...addForm, is_lot: e.target.checked })}
-              className="rounded border-gray-300 text-purple-600 focus:ring-purple-500"
-            />
-            This is a lot (unsorted assortment — enter the parcel's whole price and its size as sold)
-          </label>
         </div>
       )}
 
@@ -765,6 +612,14 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
           </span>
         )}
       </div>
+
+      {adding && (
+        <AddMaterialModal
+          onClose={() => setAdding(false)}
+          onCreated={onChanged}
+          onError={setError}
+        />
+      )}
 
       {specify && (
         <LotSpecifyModal
