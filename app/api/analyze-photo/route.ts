@@ -6,14 +6,21 @@ import { BeadVisualSchema, normalizeOrientation } from "@/lib/bead-visual";
 import { getSupabaseConfig } from "@/lib/supabase-config";
 import { authorizedUser, isOwnUpload } from "@/lib/api-token";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { NAMING_CONVENTION } from "@/lib/naming";
+import { normalizeCategory } from "@/lib/categories";
+import { SIZE_BASES } from "@/lib/photo-analysis";
 
 export const maxDuration = 60;
 
-// Derives a photo-accurate visual spec for one material from a close-up
-// photo the user uploaded (GRA-9). Same transient-storage flow as receipt
-// processing: the client uploads to the receipts bucket, this route gets
-// only the path and deletes the file in a finally block. The client writes
-// the returned visual to the DB itself.
+// Reads one material from a photo the owner took (GRA-9, GRA-50): the visual
+// spec for drawing it, plus what the photo can tell about the stock itself —
+// a name and category for a material that doesn't have one yet, how big it
+// is and how that was judged, and how many pieces are in the picture. The
+// client decides what to apply: an existing material shows every change for
+// confirmation, a new one fills its form. Same transient-storage flow as
+// receipt processing: the client uploads to the receipts bucket, this route
+// gets only the path and deletes the file in a finally block. Nothing is
+// written to the DB here.
 
 const BUCKET = "receipts";
 // Path ownership and shape are checked with isOwnUpload() in POST.
@@ -24,19 +31,57 @@ type AcceptedImageType = (typeof ACCEPTED_IMAGE_TYPES)[number];
 const RequestSchema = z.object({
   path: z.string().min(1).max(200),
   mediaType: z.enum(ACCEPTED_IMAGE_TYPES),
-  material_name: z.string().min(1).max(300),
+  /** The material's name, when it has one: it identifies the stone. Absent
+   * for a material being added from the photo. */
+  material_name: z.string().trim().min(1).max(300).optional(),
+  /** Context for a new material, e.g. the lot it is being sorted out of. */
+  hint: z.string().trim().max(400).optional(),
 });
 
 const ResponseSchema = z.object({
+  name: z
+    .string()
+    .describe(
+      "The material's name under the naming convention. When the owner gave a name, return it unchanged unless the photo plainly contradicts it."
+    ),
+  category: z
+    .string()
+    .describe("One of: Beads, Cabochons, Findings, Wire, Stringing, Tools, Other."),
   visual: BeadVisualSchema,
+  size_basis: z
+    .enum(SIZE_BASES)
+    .describe(
+      "How length_mm/width_mm were found: 'ruler' = measured against a ruler, calipers, bead board or grid mat in the photo; 'reference' = judged against a known object (fingers, a coin, a standard bead); 'name' = taken from the size in the name; 'typical' = a usual size for this kind of item, nothing in the photo or name to go by."
+    ),
+  count: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      "How many separate pieces of this material the photo shows. Null for chain, wire, cord and thread (sold by length), and null when the photo is a close-up of one or a few pieces picked out to show the look rather than the stock (a single bead in fingers, a stone on a ruler)."
+    ),
+  count_exact: z
+    .boolean()
+    .describe(
+      "True only when every piece is plainly visible and separately countable, so the count is the whole stock shown: pieces spread out, a full tray. False for a pile, a bag, a strand where pieces hide each other, or anything estimated."
+    ),
 });
 
-const promptFor = (name: string) => `This photo shows the jewelry material named "${name}" up close. Produce the visual spec for drawing one element of it on a virtual beading board.
+function promptFor(name: string | undefined, hint: string | undefined) {
+  const subject = name
+    ? `This photo shows the jewelry material named "${name}". Produce the visual spec for drawing one element of it on a virtual beading board, and report its size and how many pieces are shown.`
+    : `This photo shows a jewelry material the owner is adding to inventory. Identify it, name it, and produce the visual spec for drawing one element of it on a virtual beading board, and report its size and how many pieces are shown.`;
+  return `${subject}${hint ? `\n\nContext from the owner: ${hint}` : ""}
 
 - The photo is the primary evidence: read the true colors, secondary color, finish (matte/glossy/metallic/pearl/transparent), pattern (solid/marbled/speckled/banded), faceting, and shape directly from it. Prefer what you see over what the name implies.
-- Dimensions: use sizes stated in the name when present; otherwise estimate from the photo's context (fingers, rulers, strand curvature) or typical sizes for the item type. length_mm runs along the stringing hole; width_mm is the visible diameter. For 'chain', length_mm is always 25.4 (one 1-inch segment).
+- Dimensions: when the photo has a ruler, calipers, bead board or grid mat, measure against it — it outranks a size in the name, which is often the seller's nominal size. Otherwise use sizes stated in the name; otherwise estimate from context (fingers, a coin, strand curvature) or typical sizes for the item type. Say which in size_basis. length_mm runs along the stringing hole; width_mm is the visible diameter. For 'chain', length_mm is always 25.4 (one 1-inch segment).
 - Non-bead components use the component shapes: 'chain', 'jump-ring', 'lobster-clasp', 'toggle-clasp', 'connector' (bar with end loops), 'figure-eight' (infinity links), 'triangle' (triangle charms), 'cabochon' (flat-backed focal stones; length_mm is the long axis), 'bezel' (bezel settings / pendant blanks — length_mm/width_mm are the recess the stone fits), 'bail' (pinch bails — length_mm is the width along the strand).
-- For cabochons and bezel settings, set 'outline' to the face (or recess) shape you see: 'oval' (also round), 'rectangle' (also square/cushion), 'triangle', 'pentagon', 'hexagon', 'teardrop', 'marquise', 'stalactite' (lumpy slice with concentric rings), 'trapiche' (six radial spokes), or 'freeform'. Null for every other shape.`;
+- For cabochons and bezel settings, set 'outline' to the face (or recess) shape you see: 'oval' (also round), 'rectangle' (also square/cushion), 'triangle', 'pentagon', 'hexagon', 'teardrop', 'marquise', 'stalactite' (lumpy slice with concentric rings), 'trapiche' (six radial spokes), or 'freeform'. Null for every other shape. For a cabochon, set 'drill' only if a hole is visible; otherwise null.
+- Count only pieces of this one material. If the photo shows several different materials, describe and count the one that is most prominent.
+- Name: identify the stone or metal as specifically as the photo allows; when unsure between two stones, choose the likelier one rather than naming both. Use the size you measured or judged.
+
+${NAMING_CONVENTION}`;
+}
 
 // Storage calls run with the caller's session token: the receipts bucket is
 // authenticated-only since the 0006 lockdown and owner-scoped since 0011, and
@@ -70,7 +115,7 @@ export async function POST(request: NextRequest) {
     body = RequestSchema.parse(await request.json());
   } catch {
     return NextResponse.json(
-      { error: "Body must include a storage path, an image mediaType, and material_name." },
+      { error: "Body must include a storage path and an image mediaType." },
       { status: 400 }
     );
   }
@@ -115,7 +160,7 @@ export async function POST(request: NextRequest) {
                 data,
               },
             },
-            { type: "text", text: promptFor(body.material_name) },
+            { type: "text", text: promptFor(body.material_name, body.hint) },
           ],
         },
       ],
@@ -137,7 +182,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json({ ...parsed, visual: normalizeOrientation(parsed.visual) });
+    const visual = normalizeOrientation(parsed.visual);
+    return NextResponse.json({
+      ...parsed,
+      name: parsed.name.trim() || body.material_name || "",
+      category: normalizeCategory(parsed.category),
+      visual: visual.shape === "chain" ? { ...visual, length_mm: 25.4 } : visual,
+      // A count below one is no count.
+      count: parsed.count !== null && parsed.count >= 1 ? parsed.count : null,
+    });
   } catch (error) {
     if (error instanceof Anthropic.RateLimitError) {
       return NextResponse.json(

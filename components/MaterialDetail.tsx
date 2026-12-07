@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, ExternalLink, X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 import BeadSwatch from "@/components/BeadSwatch";
 import PhotoVisualButton from "@/components/PhotoVisualButton";
+import type { PhotoPatch } from "@/components/PhotoReview";
 import { LotPanel } from "@/components/LotSpecify";
 import {
   clearMaterialFace,
@@ -17,22 +18,31 @@ import { faceUrlOf, useFaceUrls, type FaceImage } from "@/lib/material-faces";
 import { getOrder, receiptUrl } from "@/lib/orders";
 import { generateVisualForName } from "@/lib/visuals";
 import {
-  DRILL_TYPES,
-  DRILL_LABELS,
-  CAB_OUTLINES,
-  CAB_OUTLINE_LABELS,
-  fmtMm,
   formatSizeMm,
-  hasOutline,
   stoneTurn,
   turnsOnString,
   type StoneTurn,
-  type DrillType,
-  type CabOutline,
 } from "@/lib/bead-visual";
+import {
+  applyDraftFields,
+  draftHangs,
+  parseDraftSize,
+  visualDraftOf,
+  type VisualDraft,
+} from "@/lib/visual-draft";
+import {
+  fieldClass,
+  LotToggle,
+  parseStockDraft,
+  StockFields,
+  updateStock,
+  VisualFields,
+  type StockDraft,
+  type VisualField,
+} from "@/components/MaterialFields";
 import { isGeneric } from "@/lib/generic-catalog";
-import { isLot, lotPrice, toCents } from "@/lib/lots";
-import { CATEGORIES, type Material, type Order } from "@/lib/types";
+import { isLot, lotPrice } from "@/lib/lots";
+import type { Material, Order } from "@/lib/types";
 
 // The one place a material's details are viewed and edited — opened from the
 // inventory table's pencil and the palette's details button, so the two
@@ -101,47 +111,6 @@ export function SourcePanel({
   );
 }
 
-// Numeric fields stay raw text while editing — binding a parsed number back to
-// the input eats in-progress entries like "0." before the decimals are typed.
-interface Draft {
-  name: string;
-  category: string;
-  unit_cost: string;
-  unit_type: string;
-  quantity: string;
-  /** Cabochons only; "" = not recorded. */
-  drill: DrillType | "";
-  /** Cabochons and bezel settings; "" = not recorded (drawn as oval). */
-  outline: CabOutline | "";
-  /** An unsorted assortment whose contents are specified as other rows. */
-  is_lot: boolean;
-  /** Lots only: what the whole parcel cost. The price is what the owner
-   * knows; unit_cost is derived from it on save, so resizing a parcel
-   * (100 carat → 3 pieces) keeps what was paid instead of the old rate. */
-  lot_price: string;
-  /** Size in mm (GRA-46): along the stringing hole and across it. Raw text
-   * like the other numeric fields; "" when the row has no visual yet. */
-  length_mm: string;
-  width_mm: string;
-}
-
-/** A stored mm value as input text — same trimming as the caption above it. */
-const mmText = (n: number | undefined) => (n == null ? "" : fmtMm(n));
-
-/** Field labels for the two axes, by what the shape stores in them. */
-function sizeLabels(shape: string | undefined): { length: string; width: string } {
-  switch (shape) {
-    case "cabochon":
-      return { length: "Length (mm)", width: "Width (mm)" };
-    case "bezel":
-      return { length: "Recess length (mm)", width: "Recess width (mm)" };
-    case "chain":
-      return { length: "Per element (mm)", width: "Link width (mm)" };
-    default:
-      return { length: "Along strand (mm)", width: "Across (mm)" };
-  }
-}
-
 interface Props {
   material: Material;
   onClose: () => void;
@@ -149,6 +118,9 @@ interface Props {
   /** Post-save warnings (e.g. a failed visual refresh) go to the parent's
    * error banner, since the modal is gone by then. */
   onError: (message: string) => void;
+  /** How many of this material designs have used up (GRA-70), so a count
+   * from a photo of what's on hand becomes stock; undefined where unknown. */
+  used?: number | null;
 }
 
 /** A cabochon's face photo (GRA-15): the real stone, drawn clipped to its
@@ -256,33 +228,37 @@ function FacePhoto({
   );
 }
 
-const fieldClass =
-  "w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:ring-purple-500 focus:border-purple-500 disabled:bg-gray-100";
-
-export default function MaterialDetailModal({ material, onClose, onChanged, onError }: Props) {
-  const [form, setForm] = useState<Draft>({
-    name: material.name,
-    category: material.category,
-    unit_cost: String(material.unit_cost),
-    unit_type: material.unit_type,
-    quantity: String(material.quantity),
-    drill: material.visual?.drill ?? "",
-    outline: material.visual?.outline ?? "",
-    length_mm: mmText(material.visual?.length_mm),
-    width_mm: mmText(material.visual?.width_mm),
-    is_lot: material.is_lot,
-    lot_price: lotPrice(material).toFixed(2),
-  });
+export default function MaterialDetailModal({
+  material,
+  onClose,
+  onChanged,
+  onError,
+  used,
+}: Props) {
+  const [name, setName] = useState(material.name);
+  const [stock, setStock] = useState<StockDraft>(() =>
+    updateStock(
+      {
+        category: material.category,
+        unit_cost: String(material.unit_cost),
+        unit_type: material.unit_type,
+        quantity: String(material.quantity),
+        is_lot: material.is_lot,
+        lot_price: lotPrice(material).toFixed(2),
+        total: "",
+        cost_basis: "unit",
+      },
+      {}
+    )
+  );
+  // Null when the row has no visual yet: there is nothing to correct.
+  const [look, setLook] = useState<VisualDraft | null>(() =>
+    material.visual ? visualDraftOf(material.visual) : null
+  );
   const [regenVisual, setRegenVisual] = useState(false);
   const regenTouched = useRef(false);
-  const drillTouched = useRef(false);
-  const outlineTouched = useRef(false);
-  const sizeTouched = useRef(false);
-  const shape = material.visual?.shape;
-  // A chain element is always a 1-inch segment — the strand's stock counting
-  // depends on it — so only the link width is editable.
-  const fixedLength = shape === "chain";
-  const labels = sizeLabels(shape);
+  // Which visual fields the owner changed: those outrank a regenerated visual.
+  const touched = useRef(new Set<VisualField>());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // The photo itself is shown here, so this asks for the original.
@@ -295,7 +271,7 @@ export default function MaterialDetailModal({ material, onClose, onChanged, onEr
   }, []);
   const generic = isGeneric(material);
   // The draft's flag, not the row's: relabeling happens as the box is ticked.
-  const lot = form.is_lot;
+  const lot = stock.is_lot;
 
   // Lots (GRA-36): the lot a row came from, and a lot's own specified rows —
   // fetched here for the same reason as the order below.
@@ -338,12 +314,34 @@ export default function MaterialDetailModal({ material, onClose, onChanged, onEr
     };
   }, [material.order_id]);
 
-  const setDraft = (patch: Partial<Draft>) => setForm((f) => ({ ...f, ...patch }));
+  const setStockDraft = (patch: Partial<StockDraft>) => setStock((f) => updateStock(f, patch));
+  const setLookDraft = (patch: Partial<VisualDraft>, field: VisualField) => {
+    touched.current.add(field);
+    setLook((d) => (d ? { ...d, ...patch } : d));
+  };
+
+  // A photo's accepted changes are already on the row; take them into the
+  // draft too, or Save would write the old values back over them.
+  const takePhotoPatch = async (patch?: PhotoPatch) => {
+    await onChanged();
+    if (!patch) return;
+    if (patch.name) {
+      setName(patch.name);
+      // The row already has the new name, and its visual came from the photo.
+      regenTouched.current = false;
+      setRegenVisual(false);
+    }
+    if (patch.quantity != null) setStockDraft({ quantity: String(patch.quantity) });
+    if (patch.visual) {
+      setLook(visualDraftOf(patch.visual));
+      touched.current.clear();
+    }
+  };
 
   // A rename usually means the visual (derived from the name) is wrong too, so
-  // renaming auto-checks the regenerate box — until the user toggles it herself.
+  // renaming auto-checks the regenerate box — until the owner toggles it.
   const handleName = (value: string) => {
-    setDraft({ name: value });
+    setName(value);
     if (!regenTouched.current) setRegenVisual(value.trim() !== material.name);
   };
 
@@ -351,98 +349,51 @@ export default function MaterialDetailModal({ material, onClose, onChanged, onEr
     setBusy(true);
     setError("");
     try {
-      const name = form.name.trim();
-      if (!name) throw new Error("Material name is required");
-      // Generics carry no stock: leave their placeholder quantity alone.
-      const quantity = generic ? null : parseFloat(form.quantity);
-      if (quantity !== null && (Number.isNaN(quantity) || quantity < 0)) {
-        throw new Error(`${lot ? "Lot size" : "Stock"} must be a non-negative number`);
-      }
-      let unit_cost: number;
-      if (lot) {
-        const price = parseFloat(form.lot_price);
-        if (Number.isNaN(price) || price < 0) {
-          throw new Error("Lot price must be a non-negative number");
-        }
-        if (!(quantity! > 0)) throw new Error("A lot's size must be positive");
-        unit_cost = price / quantity!;
-      } else {
-        unit_cost = parseFloat(form.unit_cost);
-        if (Number.isNaN(unit_cost) || unit_cost < 0) {
-          throw new Error("Cost must be a non-negative number");
-        }
-      }
+      const trimmed = name.trim();
+      if (!trimmed) throw new Error("Material name is required");
+      const { quantity, unit_cost } = parseStockDraft(stock, generic);
       // Size (GRA-46): only validated when the owner edited it, so a row with
       // an odd stored value can still have its other fields saved. Checked
       // before anything is written so a rejected size leaves the row untouched.
-      const prior = material.visual;
-      let size: { length_mm: number; width_mm: number } | null = null;
-      if (sizeTouched.current && prior) {
-        const length_mm = fixedLength ? prior.length_mm : parseFloat(form.length_mm);
-        const width_mm = parseFloat(form.width_mm);
-        if (!(length_mm > 0) || !(width_mm > 0)) {
-          throw new Error("Size must be a positive number of millimeters on both axes");
-        }
-        size = { length_mm, width_mm };
-      }
+      const edited = touched.current;
+      if (look && edited.has("size")) parseDraftSize(look);
       await updateMaterial(material.id, {
-        name,
-        category: form.category,
+        name: trimmed,
+        category: stock.category,
         unit_cost,
-        unit_type: form.unit_type.trim() || "piece",
+        unit_type: stock.unit_type.trim() || "piece",
         ...(quantity === null ? {} : { quantity }),
-        ...(generic ? {} : { is_lot: form.is_lot }),
+        ...(generic ? {} : { is_lot: stock.is_lot }),
       });
-      const drill: DrillType | null = form.drill || null;
-      const outline: CabOutline | null = form.outline || null;
+      const prior = material.visual;
       let regenError: string | null = null;
-      let visualWritten = false;
-      if (regenVisual) {
+      let base = prior;
+      let regenerated = false;
+      if (regenVisual && !lot) {
         try {
-          const visual = await generateVisualForName(material.id, name);
+          const visual = await generateVisualForName(material.id, trimmed);
           if (visual) {
-            // drill only belongs on cabochons and outline on cabochons and
-            // bezels; a value the user actually set outranks the model's
-            // guess, an untouched select doesn't. Same for a typed size, but
-            // only if the shape didn't change — the numbers were entered
-            // against the old shape's axes (and a chain's fixed 25.4 must not
-            // follow it onto a bead).
-            const next = {
-              ...visual,
-              // How the stone is turned is the owner's choice, not the model's guess.
-              turn: visual.shape === "cabochon" && prior ? stoneTurn(prior) : null,
-              ...(size && prior && visual.shape === prior.shape ? size : {}),
-              drill:
-                visual.shape !== "cabochon" ? null : drillTouched.current ? drill : visual.drill,
-              outline: !hasOutline(visual)
-                ? null
-                : outlineTouched.current
-                  ? outline
-                  : visual.outline ?? null,
-            };
-            await updateMaterial(material.id, { visual: next });
-            visualWritten = true;
+            // How the stone is turned is the owner's choice, not the model's guess.
+            base = { ...visual, turn: prior?.shape === "cabochon" ? stoneTurn(prior) : null };
+            regenerated = true;
           }
         } catch (e) {
           regenError = e instanceof Error ? e.message : "unknown error";
         }
       }
-      // A drill/outline/size change must land even if the regen failed or returned nothing.
-      if (!visualWritten && prior) {
-        const drillChanged = prior.shape === "cabochon" && drill !== (prior.drill ?? null);
-        const outlineChanged = hasOutline(prior) && outline !== (prior.outline ?? null);
-        const sizeChanged =
-          size !== null &&
-          (size.length_mm !== prior.length_mm || size.width_mm !== prior.width_mm);
-        if (drillChanged || outlineChanged || sizeChanged) {
-          await updateMaterial(material.id, {
-            visual: {
-              ...prior,
-              ...(sizeChanged && size ? size : {}),
-              drill: drillChanged ? drill : prior.drill ?? null,
-              outline: outlineChanged ? outline : prior.outline ?? null,
-            },
-          });
+      // What the owner set outranks the base, generated or stored. A typed
+      // size goes with the shape it was typed for: onto a regenerated visual
+      // only if the shape still matches (a chain's fixed 25.4 must not follow
+      // the model onto a bead).
+      if (base && look && (regenerated || edited.size > 0)) {
+        const next = applyDraftFields(
+          base,
+          look,
+          edited,
+          !regenerated || edited.has("shape") || base.shape === prior?.shape
+        );
+        if (regenerated || JSON.stringify(next) !== JSON.stringify(prior)) {
+          await updateMaterial(material.id, { visual: next });
         }
       }
       await onChanged();
@@ -517,7 +468,7 @@ export default function MaterialDetailModal({ material, onClose, onChanged, onEr
             <span className="mt-1 flex items-center gap-1">
               <input
                 type="text"
-                value={form.name}
+                value={name}
                 onChange={(e) => handleName(e.target.value)}
                 disabled={busy}
                 className={fieldClass}
@@ -525,8 +476,9 @@ export default function MaterialDetailModal({ material, onClose, onChanged, onEr
               {!lot && (
                 <PhotoVisualButton
                   material={material}
-                  onUpdated={onChanged}
+                  onUpdated={takePhotoPatch}
                   onError={setError}
+                  used={used}
                   className="p-2 text-gray-400 hover:text-purple-600 shrink-0"
                 />
               )}
@@ -552,218 +504,45 @@ export default function MaterialDetailModal({ material, onClose, onChanged, onEr
           </label>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-xs text-gray-600">
-              Category
-              <select
-                value={form.category}
-                onChange={(e) => setDraft({ category: e.target.value })}
-                disabled={busy}
-                className={`${fieldClass} mt-1 bg-white`}
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {lot ? (
-              <label className="block text-xs text-gray-600">
-                Lot price ($, whole parcel)
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={form.lot_price}
-                  onChange={(e) => setDraft({ lot_price: e.target.value })}
-                  disabled={busy}
-                  className={`${fieldClass} mt-1`}
-                />
-                <span className="block mt-0.5 text-gray-500">
-                  {(() => {
-                    const price = parseFloat(form.lot_price);
-                    const qty = parseFloat(form.quantity);
-                    return price >= 0 && qty > 0
-                      ? `= $${(price / qty).toFixed(4)} per ${form.unit_type.trim() || "unit"}`
-                      : "Per-unit cost follows from the price and size.";
-                  })()}
-                </span>
-              </label>
-            ) : (
-              <label className="block text-xs text-gray-600">
-                Cost per unit ($)
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={form.unit_cost}
-                  onChange={(e) => setDraft({ unit_cost: e.target.value })}
-                  disabled={busy}
-                  className={`${fieldClass} mt-1`}
-                />
-              </label>
-            )}
-            <label className="block text-xs text-gray-600">
-              Unit
-              <input
-                type="text"
-                value={form.unit_type}
-                onChange={(e) => setDraft({ unit_type: e.target.value })}
-                disabled={busy}
-                className={`${fieldClass} mt-1`}
-              />
-            </label>
-            {generic ? (
-              <p className="text-xs text-gray-500 self-end pb-1.5">
-                Generic finding — no stock tracked.
-              </p>
-            ) : (
-              <label className="block text-xs text-gray-600">
-                {lot ? `Lot size (${form.unit_type.trim() || "units"} as sold)` : "In stock"}
-                <input
-                  type="number"
-                  min="0"
-                  value={form.quantity}
-                  onChange={(e) => setDraft({ quantity: e.target.value })}
-                  disabled={busy}
-                  className={`${fieldClass} mt-1`}
-                />
-              </label>
-            )}
-            {material.visual && (
-              <div className="col-span-2">
-                <div className="flex items-end gap-2">
-                  <label className="block text-xs text-gray-600 flex-1">
-                    {labels.width}
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      value={form.width_mm}
-                      onChange={(e) => {
-                        sizeTouched.current = true;
-                        setDraft({ width_mm: e.target.value });
+          <StockFields draft={stock} onChange={setStockDraft} busy={busy} generic={generic} />
+          {look && !lot && (
+            <VisualFields
+              draft={look}
+              onChange={setLookDraft}
+              busy={busy}
+              turnControl={
+                material.visual &&
+                turnsOnString(material.visual) &&
+                draftHangs(look) && (
+                  <label className="block text-xs text-gray-600">
+                    Turned on the string
+                    <select
+                      value={stoneTurn(material.visual)}
+                      onChange={async (e) => {
+                        setBusy(true);
+                        setError("");
+                        try {
+                          await setCabochonTurn(material, Number(e.target.value) as StoneTurn);
+                          await onChanged();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Couldn't save how the stone is turned");
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
                       disabled={busy}
-                      className={`${fieldClass} mt-1`}
-                    />
+                      className={`${fieldClass} mt-1 bg-white`}
+                    >
+                      <option value={0}>0° — length across the string</option>
+                      <option value={90}>90° — length up and down (default)</option>
+                      <option value={180}>180° — length across, flipped over</option>
+                      <option value={270}>270° — length up and down, flipped over</option>
+                    </select>
                   </label>
-                  {/* A hanging cabochon turns on the string instead; see Turned on the string. */}
-                  {!(material.visual && turnsOnString(material.visual)) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sizeTouched.current = true;
-                      setDraft({ length_mm: form.width_mm, width_mm: form.length_mm });
-                    }}
-                    disabled={busy || fixedLength}
-                    className="p-1.5 mb-0.5 text-gray-400 hover:text-purple-600 disabled:opacity-40 shrink-0"
-                    title={`Swap ${labels.width.toLowerCase()} and ${labels.length.toLowerCase()}`}
-                    aria-label={`Swap ${labels.width} and ${labels.length}`}
-                  >
-                    <ArrowLeftRight className="w-4 h-4" />
-                  </button>
-                  )}
-                  <label className="block text-xs text-gray-600 flex-1">
-                    {labels.length}
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      value={form.length_mm}
-                      onChange={(e) => {
-                        sizeTouched.current = true;
-                        setDraft({ length_mm: e.target.value });
-                      }}
-                      disabled={busy || fixedLength}
-                      className={`${fieldClass} mt-1`}
-                    />
-                  </label>
-                </div>
-                <p className="mt-1 text-[11px] text-gray-500">
-                  {fixedLength
-                    ? "A placed chain element is always a 1-inch segment; only the link width is drawn."
-                    : hasOutline(material.visual)
-                      ? material.visual && turnsOnString(material.visual)
-                        ? "Enter the stone's length (long side) and width. To change which way it hangs, use Turned on the string below. Turning it doesn't change these numbers."
-                        : material.visual?.shape === "cabochon"
-                          ? "The length runs along the string through the hole. If it was entered the wrong way, swap the two."
-                          : "Length is the long axis, which hangs vertically."
-                      : "“Along strand” is the direction the string passes through. If the bead is drawn turned the wrong way, swap the two."}
-                </p>
-              </div>
-            )}
-            {material.visual?.shape === "cabochon" && (
-              <label className="block text-xs text-gray-600">
-                Drill
-                <select
-                  value={form.drill}
-                  onChange={(e) => {
-                    drillTouched.current = true;
-                    setDraft({ drill: e.target.value as DrillType | "" });
-                  }}
-                  disabled={busy}
-                  className={`${fieldClass} mt-1 bg-white`}
-                >
-                  <option value="">Not recorded</option>
-                  {DRILL_TYPES.map((d) => (
-                    <option key={d} value={d}>
-                      {DRILL_LABELS[d]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {material.visual && turnsOnString(material.visual) && (
-              <label className="block text-xs text-gray-600">
-                Turned on the string
-                <select
-                  value={stoneTurn(material.visual)}
-                  onChange={async (e) => {
-                    setBusy(true);
-                    setError("");
-                    try {
-                      await setCabochonTurn(material, Number(e.target.value) as StoneTurn);
-                      await onChanged();
-                    } catch (err) {
-                      setError(err instanceof Error ? err.message : "Couldn't save how the stone is turned");
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                  disabled={busy}
-                  className={`${fieldClass} mt-1 bg-white`}
-                >
-                  <option value={0}>0° — length across the string</option>
-                  <option value={90}>90° — length up and down (default)</option>
-                  <option value={180}>180° — length across, flipped over</option>
-                  <option value={270}>270° — length up and down, flipped over</option>
-                </select>
-              </label>
-            )}
-            {hasOutline(material.visual) && (
-              <label className="block text-xs text-gray-600">
-                {material.visual?.shape === "bezel" ? "Recess shape" : "Face shape"}
-                <select
-                  value={form.outline}
-                  onChange={(e) => {
-                    outlineTouched.current = true;
-                    setDraft({ outline: e.target.value as CabOutline | "" });
-                  }}
-                  disabled={busy}
-                  className={`${fieldClass} mt-1 bg-white`}
-                >
-                  <option value="">Not recorded (oval)</option>
-                  {CAB_OUTLINES.map((o) => (
-                    <option key={o} value={o}>
-                      {CAB_OUTLINE_LABELS[o]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
+                )
+              }
+            />
+          )}
 
           {material.visual?.shape === "cabochon" && (
             <FacePhoto
@@ -775,41 +554,20 @@ export default function MaterialDetailModal({ material, onClose, onChanged, onEr
           )}
 
           {!generic && (
-            <label
-              className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer"
-              title={
+            <LotToggle
+              draft={stock}
+              onChange={setStockDraft}
+              busy={busy}
+              // A row can't be both a lot and something specified out of
+              // one, and un-lotting would orphan the items pointing here.
+              locked={
                 material.lot_id
                   ? "This material was specified out of a lot, so it can't be one itself"
-                  : lotItems.length > 0
+                  : material.is_lot && lotItems.length > 0
                     ? `${lotItems.length} material${lotItems.length === 1 ? " was" : "s were"} specified from this lot — delete or re-link those first`
-                    : "An unsorted assortment (a bag of mixed beads, a parcel of uncounted stones): never placed on the board itself; what it held is specified as separate materials"
+                    : null
               }
-            >
-              <input
-                type="checkbox"
-                checked={form.is_lot}
-                // A row can't be both a lot and something specified out of
-                // one, and un-lotting would orphan the items pointing here.
-                disabled={busy || !!material.lot_id || (material.is_lot && lotItems.length > 0)}
-                onChange={(e) => {
-                  // Carry the figure across: the row's current total becomes
-                  // the lot price, or the lot price spreads back over units.
-                  const qty = parseFloat(form.quantity);
-                  const cost = parseFloat(form.unit_cost);
-                  const price = parseFloat(form.lot_price);
-                  setDraft({
-                    is_lot: e.target.checked,
-                    ...(e.target.checked
-                      ? { lot_price: (qty >= 0 && cost >= 0 ? toCents(qty * cost) : 0).toFixed(2) }
-                      : qty > 0 && price >= 0
-                        ? { unit_cost: String(price / qty) }
-                        : {}),
-                  });
-                }}
-                className="rounded border-gray-300 text-purple-600 focus:ring-purple-500"
-              />
-              This is a lot — stock above is the parcel size as sold
-            </label>
+            />
           )}
 
           {(material.source || material.order_id || material.lot_id) && (

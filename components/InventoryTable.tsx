@@ -16,10 +16,16 @@ import BeadSwatch from "@/components/BeadSwatch";
 import BeadFilters from "@/components/BeadFilters";
 import SearchField from "@/components/SearchField";
 import PhotoVisualButton from "@/components/PhotoVisualButton";
+import AddMaterialModal from "@/components/AddMaterial";
 import MaterialDetailModal from "@/components/MaterialDetail";
 import LotSpecifyModal from "@/components/LotSpecify";
 import LotBadge from "@/components/LotBadge";
-import { addMaterials, deleteMaterial, NEW_MATERIAL_DEFAULTS, updateMaterial } from "@/lib/materials";
+import {
+  addMaterials,
+  deleteMaterial,
+  NEW_MATERIAL_DEFAULTS,
+  updateMaterial,
+} from "@/lib/materials";
 import { faceUrlOf, useFaceUrls } from "@/lib/material-faces";
 import { colorFamilyOf, formatSizeMm, sizeBucketOf } from "@/lib/bead-visual";
 import { isGeneric } from "@/lib/generic-catalog";
@@ -27,7 +33,6 @@ import { isFromLot, isLot, lotAllocation, lotPrice } from "@/lib/lots";
 import { tracksStock } from "@/lib/stock-use";
 import GenericBadge from "@/components/GenericBadge";
 import {
-  CATEGORIES,
   presentCategories,
   type Material,
   type NewMaterial,
@@ -36,12 +41,6 @@ import {
 type SortKey = "name" | "category" | "unit_cost" | "quantity";
 
 const PAGE_SIZE = 25;
-
-const EMPTY_FORM: NewMaterial = {
-  ...NEW_MATERIAL_DEFAULTS,
-  name: "",
-  category: "Beads",
-};
 
 interface Props {
   materials: Material[];
@@ -62,8 +61,7 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
   // Only the materials designs use more of than stock records.
   const [onlyShort, setOnlyShort] = useState(false);
   const [page, setPage] = useState(0);
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [addForm, setAddForm] = useState<NewMaterial>(EMPTY_FORM);
+  const [adding, setAdding] = useState(false);
   // Which material's detail modal is open (id, so a post-save refresh flows
   // straight into the open modal instead of leaving it on a stale object).
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -85,6 +83,8 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
     return map;
   }, [materials]);
 
+  // How many designs have used; null when the designs couldn't be read.
+  const usedOf = (m: Material) => (used ? used.get(m.id) ?? 0 : null);
   // What's left of a material once designs are counted; null where stock
   // isn't tracked (generics, lots) or the designs couldn't be read.
   const leftOf = (m: Material) =>
@@ -164,19 +164,6 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
       setBusy(false);
     }
   };
-
-  const handleAdd = () =>
-    run(async () => {
-      if (!addForm.name.trim()) throw new Error("Material name is required");
-      // For a lot the cost box holds the whole parcel's price; spread it
-      // over the size so quantity × unit_cost stays what was paid.
-      const lot = !!addForm.is_lot;
-      const quantity = lot && !(addForm.quantity > 0) ? 1 : addForm.quantity;
-      const unit_cost = lot ? addForm.unit_cost / quantity : addForm.unit_cost;
-      await addMaterials([{ ...addForm, name: addForm.name.trim(), quantity, unit_cost }]);
-      setAddForm(EMPTY_FORM);
-      setShowAddForm(false);
-    });
 
   const handleStockChange = (id: string, value: string) => {
     const quantity = parseFloat(value);
@@ -317,7 +304,7 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
             }}
           />
           <button
-            onClick={() => setShowAddForm(!showAddForm)}
+            onClick={() => setAdding(true)}
             className="flex items-center px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700"
             aria-label="Add material"
             title="Add material"
@@ -331,71 +318,6 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
       {error && (
         <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg">
           <p className="text-red-700 text-sm">{error}</p>
-        </div>
-      )}
-
-      {showAddForm && (
-        <div className="mb-4 p-4 bg-white border border-purple-200 rounded-lg grid grid-cols-1 md:grid-cols-6 gap-3">
-          <input
-            type="text"
-            placeholder="Material name"
-            value={addForm.name}
-            onChange={(e) => setAddForm({ ...addForm, name: e.target.value })}
-            className="md:col-span-2 px-3 py-2 border border-gray-300 rounded-md text-sm"
-            autoFocus
-          />
-          <select
-            value={addForm.category}
-            onChange={(e) => setAddForm({ ...addForm, category: e.target.value })}
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm"
-          >
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            step="0.01"
-            min="0"
-            placeholder={addForm.is_lot ? "Lot price (whole parcel)" : "Cost per unit"}
-            value={addForm.unit_cost || ""}
-            onChange={(e) =>
-              setAddForm({ ...addForm, unit_cost: parseFloat(e.target.value) || 0 })
-            }
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm"
-          />
-          <input
-            type="number"
-            step="1"
-            min="0"
-            placeholder={addForm.is_lot ? "Lot size (e.g. 300 carat, 1 lot)" : "In stock"}
-            value={addForm.quantity || ""}
-            onChange={(e) =>
-              setAddForm({ ...addForm, quantity: parseFloat(e.target.value) || 0 })
-            }
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm"
-          />
-          <button
-            onClick={handleAdd}
-            disabled={busy}
-            className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-gray-400 text-sm"
-          >
-            {busy ? "Saving..." : "Save"}
-          </button>
-          <label
-            className="md:col-span-6 inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer"
-            title="An unsorted assortment: enter the parcel as sold (its size and cost per unit), then specify what it held as separate materials"
-          >
-            <input
-              type="checkbox"
-              checked={!!addForm.is_lot}
-              onChange={(e) => setAddForm({ ...addForm, is_lot: e.target.checked })}
-              className="rounded border-gray-300 text-purple-600 focus:ring-purple-500"
-            />
-            This is a lot (unsorted assortment — enter the parcel's whole price and its size as sold)
-          </label>
         </div>
       )}
 
@@ -614,6 +536,7 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
                     material={material}
                     onUpdated={onChanged}
                     onError={setError}
+                    used={usedOf(material)}
                     className="text-gray-500 hover:text-purple-600 p-2 md:p-1 rounded"
                   />
                 )}
@@ -690,6 +613,14 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
         )}
       </div>
 
+      {adding && (
+        <AddMaterialModal
+          onClose={() => setAdding(false)}
+          onCreated={onChanged}
+          onError={setError}
+        />
+      )}
+
       {specify && (
         <LotSpecifyModal
           lot={specify}
@@ -706,6 +637,7 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
           onClose={() => setDetailId(null)}
           onChanged={onChanged}
           onError={setError}
+          used={usedOf(detail)}
         />
       )}
     </div>
