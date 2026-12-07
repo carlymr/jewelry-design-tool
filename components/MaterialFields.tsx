@@ -45,6 +45,34 @@ export interface StockDraft {
    * knows; unit_cost is derived from it on save, so resizing a parcel
    * (100 carat → 3 pieces) keeps what was paid instead of the old rate. */
   lot_price: string;
+  /** Everything the stock cost: the cost per unit times the stock. */
+  total: string;
+  /** Which cost the owner typed. The other follows it, and changing the
+   * stock re-derives the other one, so a typed figure is never rewritten. */
+  cost_basis: "unit" | "total";
+}
+
+/** Up to four decimals, as input text: 12 / 7 reads "1.7143", 2 reads "2". */
+const costText = (n: number) => String(Number(n.toFixed(4)));
+
+/** Apply an edit to a stock draft and re-derive whichever cost the owner
+ * didn't type: total from cost per unit × stock, or cost per unit from total
+ * ÷ stock. Lots keep their own whole price, so nothing is derived for one.
+ * Use this for every change, a photo's count included. */
+export function updateStock(d: StockDraft, patch: Partial<StockDraft>): StockDraft {
+  const next: StockDraft = { ...d, ...patch };
+  if ("total" in patch) next.cost_basis = "total";
+  else if ("unit_cost" in patch) next.cost_basis = "unit";
+  if (next.is_lot) return next;
+  const qty = parseFloat(next.quantity);
+  if (next.cost_basis === "total") {
+    const total = parseFloat(next.total);
+    if (qty > 0 && total >= 0) next.unit_cost = costText(total / qty);
+  } else {
+    const unit = parseFloat(next.unit_cost);
+    next.total = qty > 0 && unit >= 0 ? toCents(qty * unit).toFixed(2) : "";
+  }
+  return next;
 }
 
 /** Validated numbers from a stock draft. `generic` rows keep no stock, so
@@ -53,7 +81,8 @@ export function parseStockDraft(
   d: StockDraft,
   generic = false
 ): { quantity: number | null; unit_cost: number } {
-  const quantity = generic ? null : parseFloat(d.quantity);
+  // A blank stock is none, as the old inline add form had it.
+  const quantity = generic ? null : d.quantity.trim() === "" ? 0 : parseFloat(d.quantity);
   if (quantity !== null && (Number.isNaN(quantity) || quantity < 0)) {
     throw new Error(`${d.is_lot ? "Lot size" : "Stock"} must be a non-negative number`);
   }
@@ -62,6 +91,14 @@ export function parseStockDraft(
     if (Number.isNaN(price) || price < 0) throw new Error("Lot price must be a non-negative number");
     if (!(quantity! > 0)) throw new Error("A lot's size must be positive");
     return { quantity, unit_cost: price / quantity! };
+  }
+  if (d.cost_basis === "total" && d.total.trim() !== "") {
+    const total = parseFloat(d.total);
+    if (Number.isNaN(total) || total < 0) throw new Error("Total cost must be a non-negative number");
+    if (!(quantity! > 0)) {
+      throw new Error("Enter how many are in stock, so the total can be split into a cost per unit");
+    }
+    return { quantity, unit_cost: total / quantity! };
   }
   const unit_cost = d.unit_cost.trim() === "" ? 0 : parseFloat(d.unit_cost);
   if (Number.isNaN(unit_cost) || unit_cost < 0) throw new Error("Cost must be a non-negative number");
@@ -160,6 +197,29 @@ export function StockFields({
           />
         </label>
       )}
+      {!lot && !generic && (
+        <>
+          <label className="block text-xs text-gray-600">
+            Total cost ($)
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={draft.total}
+              onChange={(e) => onChange({ total: e.target.value })}
+              disabled={busy}
+              className={`${fieldClass} mt-1`}
+            />
+          </label>
+          <p className="text-xs text-gray-500 self-end pb-1.5">
+            {draft.cost_basis === "total"
+              ? parseFloat(draft.quantity) > 0
+                ? "Cost per unit is the total split over the stock."
+                : "Enter the stock to split the total into a cost per unit."
+              : "Cost per unit × stock. Type either cost and the other follows."}
+          </p>
+        </>
+      )}
     </div>
   );
 }
@@ -199,7 +259,7 @@ export function LotToggle({
             ...(e.target.checked
               ? { lot_price: (qty >= 0 && cost >= 0 ? toCents(qty * cost) : 0).toFixed(2) }
               : qty > 0 && price >= 0
-                ? { unit_cost: String(price / qty) }
+                ? { unit_cost: costText(price / qty) }
                 : {}),
           });
         }}

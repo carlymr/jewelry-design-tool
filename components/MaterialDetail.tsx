@@ -35,6 +35,7 @@ import {
   LotToggle,
   parseStockDraft,
   StockFields,
+  updateStock,
   VisualFields,
   type StockDraft,
   type VisualField,
@@ -235,14 +236,21 @@ export default function MaterialDetailModal({
   used,
 }: Props) {
   const [name, setName] = useState(material.name);
-  const [stock, setStock] = useState<StockDraft>({
-    category: material.category,
-    unit_cost: String(material.unit_cost),
-    unit_type: material.unit_type,
-    quantity: String(material.quantity),
-    is_lot: material.is_lot,
-    lot_price: lotPrice(material).toFixed(2),
-  });
+  const [stock, setStock] = useState<StockDraft>(() =>
+    updateStock(
+      {
+        category: material.category,
+        unit_cost: String(material.unit_cost),
+        unit_type: material.unit_type,
+        quantity: String(material.quantity),
+        is_lot: material.is_lot,
+        lot_price: lotPrice(material).toFixed(2),
+        total: "",
+        cost_basis: "unit",
+      },
+      {}
+    )
+  );
   // Null when the row has no visual yet: there is nothing to correct.
   const [look, setLook] = useState<VisualDraft | null>(() =>
     material.visual ? visualDraftOf(material.visual) : null
@@ -306,7 +314,7 @@ export default function MaterialDetailModal({
     };
   }, [material.order_id]);
 
-  const setStockDraft = (patch: Partial<StockDraft>) => setStock((f) => ({ ...f, ...patch }));
+  const setStockDraft = (patch: Partial<StockDraft>) => setStock((f) => updateStock(f, patch));
   const setLookDraft = (patch: Partial<VisualDraft>, field: VisualField) => {
     touched.current.add(field);
     setLook((d) => (d ? { ...d, ...patch } : d));

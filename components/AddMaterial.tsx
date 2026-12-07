@@ -8,6 +8,7 @@ import {
   LotToggle,
   parseStockDraft,
   StockFields,
+  updateStock,
   VisualFields,
   type StockDraft,
 } from "@/components/MaterialFields";
@@ -36,6 +37,8 @@ const emptyStock = (): StockDraft => ({
   quantity: "",
   is_lot: false,
   lot_price: "",
+  total: "",
+  cost_basis: "unit",
 });
 
 // Only the fields the owner touches are used when there's no photo; the
@@ -79,7 +82,7 @@ export default function AddMaterialModal({ onClose, onCreated, onError }: Props)
     nameRef.current?.focus();
   }, []);
 
-  const setStockDraft = (patch: Partial<StockDraft>) => setStock((f) => ({ ...f, ...patch }));
+  const setStockDraft = (patch: Partial<StockDraft>) => setStock((f) => updateStock(f, patch));
   const setLookDraft = (patch: Partial<VisualDraft>, field: VisualField) => {
     touched.current.add(field);
     setLook((d) => ({ ...d, ...patch }));
