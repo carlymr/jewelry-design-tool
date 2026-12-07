@@ -16,10 +16,18 @@ import BeadSwatch from "@/components/BeadSwatch";
 import BeadFilters from "@/components/BeadFilters";
 import SearchField from "@/components/SearchField";
 import PhotoVisualButton from "@/components/PhotoVisualButton";
+import { PhotoFillButton, PhotoFillSummary } from "@/components/PhotoReview";
 import MaterialDetailModal from "@/components/MaterialDetail";
 import LotSpecifyModal from "@/components/LotSpecify";
 import LotBadge from "@/components/LotBadge";
-import { addMaterials, deleteMaterial, NEW_MATERIAL_DEFAULTS, updateMaterial } from "@/lib/materials";
+import {
+  addMaterials,
+  deleteMaterial,
+  NEW_MATERIAL_DEFAULTS,
+  replaceMaterialFace,
+  updateMaterial,
+} from "@/lib/materials";
+import type { PhotoAnalysis } from "@/lib/photo-analysis";
 import { faceUrlOf, useFaceUrls } from "@/lib/material-faces";
 import { colorFamilyOf, formatSizeMm, sizeBucketOf } from "@/lib/bead-visual";
 import { isGeneric } from "@/lib/generic-catalog";
@@ -64,6 +72,10 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
   const [page, setPage] = useState(0);
   const [showAddForm, setShowAddForm] = useState(false);
   const [addForm, setAddForm] = useState<NewMaterial>(EMPTY_FORM);
+  // A photo read for the new material (GRA-50): its visual is saved with the
+  // row, and a cabochon's photo becomes its face.
+  const [addPhoto, setAddPhoto] = useState<{ analysis: PhotoAnalysis; photo: File } | null>(null);
+  const [readingPhoto, setReadingPhoto] = useState(false);
   // Which material's detail modal is open (id, so a post-save refresh flows
   // straight into the open modal instead of leaving it on a stale object).
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -85,6 +97,8 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
     return map;
   }, [materials]);
 
+  // How many designs have used; null when the designs couldn't be read.
+  const usedOf = (m: Material) => (used ? used.get(m.id) ?? 0 : null);
   // What's left of a material once designs are counted; null where stock
   // isn't tracked (generics, lots) or the designs couldn't be read.
   const leftOf = (m: Material) =>
@@ -173,10 +187,44 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
       const lot = !!addForm.is_lot;
       const quantity = lot && !(addForm.quantity > 0) ? 1 : addForm.quantity;
       const unit_cost = lot ? addForm.unit_cost / quantity : addForm.unit_cost;
-      await addMaterials([{ ...addForm, name: addForm.name.trim(), quantity, unit_cost }]);
+      // A lot is never drawn, so a photo's visual doesn't go on one.
+      const photo = lot ? null : addPhoto;
+      const [row] = await addMaterials([
+        {
+          ...addForm,
+          name: addForm.name.trim(),
+          quantity,
+          unit_cost,
+          ...(photo ? { visual: photo.analysis.visual } : {}),
+        },
+      ]);
       setAddForm(EMPTY_FORM);
+      setAddPhoto(null);
       setShowAddForm(false);
+      if (row && photo && photo.analysis.visual.shape === "cabochon") {
+        try {
+          await replaceMaterialFace(row, photo.photo);
+        } catch (e) {
+          const reason = e instanceof Error ? e.message : "unknown error";
+          // run() skips the refresh on a throw, and the row does exist.
+          await onChanged();
+          throw new Error(`Added ${row.name}, but its face photo didn't save: ${reason}`);
+        }
+      }
     });
+
+  // Fill the add form from a photo. A name the owner already typed is kept
+  // (it was sent as the name); stock is what the photo counted, since
+  // nothing uses a new material yet.
+  const takeAddPhoto = (analysis: PhotoAnalysis, photo: File) => {
+    setAddPhoto({ analysis, photo });
+    setAddForm((f) => ({
+      ...f,
+      name: f.name.trim() || analysis.name,
+      category: analysis.category,
+      ...(analysis.count !== null ? { quantity: analysis.count } : {}),
+    }));
+  };
 
   const handleStockChange = (id: string, value: string) => {
     const quantity = parseFloat(value);
@@ -379,11 +427,38 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
           />
           <button
             onClick={handleAdd}
-            disabled={busy}
+            disabled={busy || readingPhoto}
             className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-gray-400 text-sm"
           >
             {busy ? "Saving..." : "Save"}
           </button>
+          {!addForm.is_lot && (
+            <div className="md:col-span-6 flex flex-wrap items-center gap-2">
+              <PhotoFillButton
+                name={addForm.name}
+                disabled={busy}
+                onBusy={setReadingPhoto}
+                onResult={takeAddPhoto}
+                onError={setError}
+              />
+              {!addPhoto && (
+                <span className="text-xs text-gray-500">
+                  Fills in the name, type, count and look. Lay the pieces out beside a ruler for
+                  the best size and count.
+                </span>
+              )}
+              {addPhoto && (
+                <div className="flex-1 min-w-64">
+                  <PhotoFillSummary
+                    analysis={addPhoto.analysis}
+                    photo={addPhoto.photo}
+                    onClear={() => setAddPhoto(null)}
+                    disabled={busy}
+                  />
+                </div>
+              )}
+            </div>
+          )}
           <label
             className="md:col-span-6 inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer"
             title="An unsorted assortment: enter the parcel as sold (its size and cost per unit), then specify what it held as separate materials"
@@ -614,6 +689,7 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
                     material={material}
                     onUpdated={onChanged}
                     onError={setError}
+                    used={usedOf(material)}
                     className="text-gray-500 hover:text-purple-600 p-2 md:p-1 rounded"
                   />
                 )}
@@ -706,6 +782,7 @@ export default function InventoryTable({ materials, used, loading, onChanged }: 
           onClose={() => setDetailId(null)}
           onChanged={onChanged}
           onError={setError}
+          used={usedOf(detail)}
         />
       )}
     </div>

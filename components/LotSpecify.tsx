@@ -2,7 +2,9 @@
 
 import { useRef, useState } from "react";
 import { X } from "lucide-react";
-import { specifyFromLot, updateMaterial } from "@/lib/materials";
+import { PhotoFillButton, PhotoFillSummary } from "@/components/PhotoReview";
+import { replaceMaterialFace, specifyFromLot, updateMaterial } from "@/lib/materials";
+import type { PhotoAnalysis } from "@/lib/photo-analysis";
 import { generateVisualForName } from "@/lib/visuals";
 import { lotAllocation, lotItemName, lotPrice, toCents } from "@/lib/lots";
 import { CATEGORIES, PLACEABLE_CATEGORIES, type Material } from "@/lib/types";
@@ -101,6 +103,10 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
   });
   const [form, setForm] = useState<Draft>(emptyDraft);
   const [withVisual, setWithVisual] = useState(true);
+  // A photo of the sorted pieces (GRA-50): fills the name, type and count,
+  // and its visual replaces the one from the name.
+  const [photo, setPhoto] = useState<{ analysis: PhotoAnalysis; photo: File } | null>(null);
+  const [readingPhoto, setReadingPhoto] = useState(false);
   // "Touched" means the owner typed a value that's still there: clearing a
   // field hands it back to the derivation.
   const shareTouched = useRef(false);
@@ -147,6 +153,17 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
     if (!shareTouched.current) setShare(unitsMatch(lot.unit_type, value) ? form.quantity : "");
   };
 
+  // The photo names the piece unless the owner already changed the name from
+  // the lot's (then it was sent as the name and comes back as typed). Its
+  // count goes through handleQuantity so the share and cost follow it.
+  const takePhoto = (analysis: PhotoAnalysis, file: File) => {
+    setPhoto({ analysis, photo: file });
+    const typed = form.name.trim() !== lotItemName(lot.name).trim();
+    setDraft({ name: typed ? form.name : analysis.name, category: analysis.category });
+    if (analysis.count !== null) handleQuantity(String(analysis.count));
+  };
+  const nameIsTyped = form.name.trim() !== lotItemName(lot.name).trim();
+
   const save = async (another: boolean) => {
     setBusy(true);
     setError("");
@@ -165,9 +182,16 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
         quantity,
         unit_type: form.unit_type.trim() || "piece",
         lot_cost: cost,
+        visual: photo?.analysis.visual ?? null,
       });
       let visualError: string | null = null;
-      if (withVisual) {
+      if (photo && photo.analysis.visual.shape === "cabochon") {
+        try {
+          await replaceMaterialFace(row, photo.photo);
+        } catch (e) {
+          visualError = `the face photo didn't save (${e instanceof Error ? e.message : "unknown error"})`;
+        }
+      } else if (!photo && withVisual) {
         try {
           const visual = await generateVisualForName(row.id, name);
           if (visual) await updateMaterial(row.id, { visual });
@@ -179,6 +203,7 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
       if (visualError) onError(`Added ${name}, but the visual failed: ${visualError}`);
       if (another) {
         setAdded((n) => n + 1);
+        setPhoto(null);
         shareTouched.current = false;
         costTouched.current = false;
         setForm(emptyDraft());
@@ -208,6 +233,7 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
         if (e.key === "Escape") onClose();
         else if (
           e.key === "Enter" &&
+          !readingPhoto &&
           !(e.target instanceof HTMLSelectElement) &&
           !(e.target instanceof HTMLButtonElement)
         ) {
@@ -255,6 +281,32 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
               }}
             />
           </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <PhotoFillButton
+              name={nameIsTyped ? form.name : undefined}
+              hint={`These pieces were sorted out of a lot sold as "${lot.name}".`}
+              disabled={busy}
+              onBusy={setReadingPhoto}
+              onResult={takePhoto}
+              onError={setError}
+            />
+            {!photo && (
+              <span className="text-xs text-gray-500">
+                Photograph the pieces, ideally spread out beside a ruler: the name, type, count,
+                size and look are filled in.
+              </span>
+            )}
+            {photo && (
+              <div className="w-full">
+                <PhotoFillSummary
+                  analysis={photo.analysis}
+                  photo={photo.photo}
+                  onClear={() => setPhoto(null)}
+                  disabled={busy}
+                />
+              </div>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-xs text-gray-600">
               Category
@@ -341,6 +393,7 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
               </span>
             )}
           </p>
+          {!photo && (
           <label
             className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer"
             title="Draws the swatch from the name so it can go on the board right away"
@@ -354,6 +407,7 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
             />
             Generate visual from name
           </label>
+          )}
 
           {error && (
             <p role="alert" className="text-sm text-red-600">
@@ -371,7 +425,7 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
             </button>
             <button
               onClick={() => save(true)}
-              disabled={busy}
+              disabled={busy || readingPhoto}
               className="px-4 py-2 text-sm border border-purple-300 text-purple-700 rounded-lg hover:bg-purple-50 disabled:opacity-40"
               title="Save this one and keep the form open for the next"
             >
@@ -379,7 +433,7 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
             </button>
             <button
               onClick={() => save(false)}
-              disabled={busy}
+              disabled={busy || readingPhoto}
               className="px-4 py-2 text-sm bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-gray-400"
             >
               {busy ? "Saving…" : "Save"}

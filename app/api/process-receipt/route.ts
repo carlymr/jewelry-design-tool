@@ -7,7 +7,7 @@ import { NAMING_CONVENTION } from "@/lib/naming";
 import { getSupabaseConfig } from "@/lib/supabase-config";
 import { authorizedUser, isOwnUpload } from "@/lib/api-token";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { CATEGORIES } from "@/lib/types";
+import { normalizeCategory } from "@/lib/categories";
 
 // Long receipts can take a few minutes with adaptive thinking; keep this above
 // the SDK-side timeout so Vercel doesn't kill the function mid-generation and
@@ -93,33 +93,6 @@ const ExtractedItemSchema = z.object({
     "Visual spec for anything that can sit on a strand: beads, spacers, chains, clasps, jump rings, connectors, and cabochons. Use the product photos on the receipt when present — especially for color and finish. Null only for items that never appear on a strand (wire, cord, thread, tools)."
   ),
 });
-
-// The model occasionally invents a category ("Chain", "Bezel"); one bad
-// value must not sink a 30-line receipt, so category is free text in the
-// schema and normalized here instead of enum-validated. Exact (case-
-// insensitive) matches map to CATEGORIES; these synonyms cover the rest.
-const CATEGORY_SYNONYMS: Record<string, string> = {
-  bead: "Beads",
-  cabochon: "Cabochons",
-  finding: "Findings",
-  chain: "Findings",
-  clasp: "Findings",
-  setting: "Findings",
-  bezel: "Findings",
-  blank: "Findings",
-  mounting: "Findings",
-  bail: "Findings",
-  charm: "Findings",
-  cord: "Stringing",
-  thread: "Stringing",
-  tool: "Tools",
-};
-function normalizeCategory(raw: string): string {
-  const key = raw.trim().toLowerCase();
-  const exact = CATEGORIES.find((c) => c.toLowerCase() === key);
-  if (exact) return exact;
-  return CATEGORY_SYNONYMS[key] ?? CATEGORY_SYNONYMS[key.replace(/s$/, "")] ?? "Other";
-}
 
 const OrderSchema = z.object({
   platform: z

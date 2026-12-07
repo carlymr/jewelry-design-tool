@@ -41,7 +41,7 @@ import { ensureGenericMaterial, updateMaterial } from "@/lib/materials";
 import { faceUrlOf, useFaceUrls } from "@/lib/material-faces";
 import { GENERIC_BY_KIND, isGeneric, type GenericEntry } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
-import { strandUse, tracksStock, usedByDesigns } from "@/lib/stock-use";
+import { strandUse, tracksStock, usedByDesigns, usesStock } from "@/lib/stock-use";
 import GenericBadge from "@/components/GenericBadge";
 import {
   createDesign,
@@ -2767,6 +2767,16 @@ export default function DesignBoard({
           onClose={() => setDetailId(null)}
           onChanged={onMaterialsChanged}
           onError={setError}
+          // A photo counts what's on hand: the other designs' use, and this
+          // strand's when the piece has been made, add up to stock.
+          used={
+            !designsLoaded
+              ? null
+              : (usedElsewhere.get(detailMaterial.id) ?? 0) +
+                (savedRow && usesStock(savedRow.status)
+                  ? strandCounts.get(detailMaterial.id) ?? 0
+                  : 0)
+          }
         />
       )}
     </div>

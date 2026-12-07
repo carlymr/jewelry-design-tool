@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, ExternalLink, X } from "lucide-react";
 import BeadSwatch from "@/components/BeadSwatch";
 import PhotoVisualButton from "@/components/PhotoVisualButton";
+import type { PhotoPatch } from "@/components/PhotoReview";
 import { LotPanel } from "@/components/LotSpecify";
 import {
   clearMaterialFace,
@@ -149,6 +150,9 @@ interface Props {
   /** Post-save warnings (e.g. a failed visual refresh) go to the parent's
    * error banner, since the modal is gone by then. */
   onError: (message: string) => void;
+  /** How many of this material designs have used up (GRA-70), so a count
+   * from a photo of what's on hand becomes stock; undefined where unknown. */
+  used?: number | null;
 }
 
 /** A cabochon's face photo (GRA-15): the real stone, drawn clipped to its
@@ -259,7 +263,13 @@ function FacePhoto({
 const fieldClass =
   "w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:ring-purple-500 focus:border-purple-500 disabled:bg-gray-100";
 
-export default function MaterialDetailModal({ material, onClose, onChanged, onError }: Props) {
+export default function MaterialDetailModal({
+  material,
+  onClose,
+  onChanged,
+  onError,
+  used,
+}: Props) {
   const [form, setForm] = useState<Draft>({
     name: material.name,
     category: material.category,
@@ -339,6 +349,36 @@ export default function MaterialDetailModal({ material, onClose, onChanged, onEr
   }, [material.order_id]);
 
   const setDraft = (patch: Partial<Draft>) => setForm((f) => ({ ...f, ...patch }));
+
+  // A photo's accepted changes are already on the row; take them into the
+  // draft too, or Save would write the old values back over them.
+  const takePhotoPatch = async (patch?: PhotoPatch) => {
+    await onChanged();
+    if (!patch) return;
+    const v = patch.visual;
+    setDraft({
+      ...(patch.name ? { name: patch.name } : {}),
+      ...(patch.quantity != null ? { quantity: String(patch.quantity) } : {}),
+      ...(v
+        ? {
+            length_mm: mmText(v.length_mm),
+            width_mm: mmText(v.width_mm),
+            drill: v.drill ?? "",
+            outline: v.outline ?? "",
+          }
+        : {}),
+    });
+    if (v) {
+      sizeTouched.current = false;
+      drillTouched.current = false;
+      outlineTouched.current = false;
+    }
+    if (patch.name) {
+      // The row already has the new name, and its visual came from the photo.
+      regenTouched.current = false;
+      setRegenVisual(false);
+    }
+  };
 
   // A rename usually means the visual (derived from the name) is wrong too, so
   // renaming auto-checks the regenerate box — until the user toggles it herself.
@@ -525,8 +565,9 @@ export default function MaterialDetailModal({ material, onClose, onChanged, onEr
               {!lot && (
                 <PhotoVisualButton
                   material={material}
-                  onUpdated={onChanged}
+                  onUpdated={takePhotoPatch}
                   onError={setError}
+                  used={used}
                   className="p-2 text-gray-400 hover:text-purple-600 shrink-0"
                 />
               )}
