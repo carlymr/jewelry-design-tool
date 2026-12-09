@@ -454,7 +454,7 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
                   Shape and size come from the name. Set any of them here to override it.
                 </p>
               )}
-              <VisualFields draft={look} onChange={setLookDraft} busy={busy} />
+              <VisualFields draft={look} onChange={setLookDraft} busy={busy} category={form.category} />
             </>
           )}
 

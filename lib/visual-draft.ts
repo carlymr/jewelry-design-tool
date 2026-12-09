@@ -1,5 +1,7 @@
 import {
   BEAD_SHAPES,
+  CAB_OUTLINES,
+  CAB_OUTLINE_LABELS,
   COMPONENT_SHAPES,
   fmtMm,
   hasOutline,
@@ -46,6 +48,58 @@ export const SHAPE_GROUPS: { label: string; shapes: { value: VisualShape; label:
     })),
   },
 ];
+
+type ShapeGroup = { label: string; shapes: { value: string; label: string }[] };
+
+/** Value of a Shape-menu entry that picks a cabochon and its face outline at
+ * once ("cabochon:teardrop"; "cabochon:" is an unrecorded outline). */
+export const CAB_PICK = "cabochon:";
+
+/** Whether the Shape menu itself picks the cabochon's face shape, so the
+ * separate Face shape field isn't shown. */
+export const foldsCabOutline = (category: string | undefined, shape: VisualShape) =>
+  category === "Cabochons" && shape === "cabochon";
+
+/** The Shape menu for a material's category: a cabochon lists its face
+ * shapes, a bead the bead shapes, a finding the components. Any other
+ * category gets everything. A current shape outside that list stays offered
+ * on its own, so opening a misfiled row never changes it silently. */
+export function shapeMenu(category: string | undefined, draft: VisualDraft): ShapeGroup[] {
+  const [beads, components] = SHAPE_GROUPS;
+  let groups: ShapeGroup[];
+  if (category === "Cabochons") {
+    groups = [
+      {
+        label: "Cabochon face shape",
+        shapes: [
+          ...(draft.shape === "cabochon" && draft.outline === ""
+            ? [{ value: CAB_PICK, label: "Not recorded (drawn oval)" }]
+            : []),
+          ...CAB_OUTLINES.map((o) => ({ value: CAB_PICK + o, label: CAB_OUTLINE_LABELS[o] })),
+        ],
+      },
+    ];
+  } else if (category === "Beads") {
+    groups = [beads];
+  } else if (category === "Findings") {
+    groups = [{ ...components, shapes: components.shapes.filter((s) => s.value !== "cabochon") }];
+  } else {
+    return SHAPE_GROUPS;
+  }
+  const current = shapeMenuValue(category, draft);
+  if (!groups.some((g) => g.shapes.some((s) => s.value === current))) {
+    const known = SHAPE_GROUPS.flatMap((g) => g.shapes).find((s) => s.value === draft.shape);
+    groups = [
+      { label: "Current (not a " + category.toLowerCase().replace(/s$/, "") + " shape)", shapes: [{ value: draft.shape, label: known?.label ?? draft.shape }] },
+      ...groups,
+    ];
+  }
+  return groups;
+}
+
+/** The Shape menu's selected value for a draft. */
+export const shapeMenuValue = (category: string | undefined, draft: VisualDraft) =>
+  foldsCabOutline(category, draft.shape) ? CAB_PICK + draft.outline : draft.shape;
 
 export function visualDraftOf(v: BeadVisual): VisualDraft {
   return {

@@ -15,7 +15,10 @@ import {
   CHAIN_ELEMENT_MM,
   draftHangs,
   mmText,
-  SHAPE_GROUPS,
+  CAB_PICK,
+  foldsCabOutline,
+  shapeMenu,
+  shapeMenuValue,
   type VisualDraft,
   type VisualField,
   type VisualShape,
@@ -292,7 +295,10 @@ export function VisualFields({
   onChange,
   busy,
   turnControl,
+  category,
 }: {
+  /** The material's category: decides which shapes the Shape menu offers. */
+  category?: string;
   draft: VisualDraft;
   onChange: (patch: Partial<VisualDraft>, field: VisualField) => void;
   busy: boolean;
@@ -303,15 +309,23 @@ export function VisualFields({
   const labels = sizeLabels(draft.shape);
   const hangs = draftHangs(draft);
   const outlined = draft.shape === "cabochon" || draft.shape === "bezel";
+  // In the Cabochons category the Shape menu picks the face shape itself.
+  const folded = foldsCabOutline(category, draft.shape);
 
   return (
     <div className="grid grid-cols-2 gap-3">
       <label className="block text-xs text-gray-600">
         Shape
         <select
-          value={draft.shape}
+          value={shapeMenuValue(category, draft)}
           onChange={(e) => {
-            const shape = e.target.value as VisualShape;
+            const value = e.target.value;
+            if (value.startsWith(CAB_PICK)) {
+              if (draft.shape !== "cabochon") onChange({ shape: "cabochon" }, "shape");
+              onChange({ outline: value.slice(CAB_PICK.length) as CabOutline | "" }, "outline");
+              return;
+            }
+            const shape = value as VisualShape;
             onChange(
               shape === "chain" ? { shape, length_mm: mmText(CHAIN_ELEMENT_MM) } : { shape },
               "shape"
@@ -320,7 +334,7 @@ export function VisualFields({
           disabled={busy}
           className={`${fieldClass} mt-1 bg-white`}
         >
-          {SHAPE_GROUPS.map((g) => (
+          {shapeMenu(category, draft).map((g) => (
             <optgroup key={g.label} label={g.label}>
               {g.shapes.map((s) => (
                 <option key={s.value} value={s.value}>
@@ -331,7 +345,7 @@ export function VisualFields({
           ))}
         </select>
       </label>
-      {outlined ? (
+      {outlined && !folded ? (
         <label className="block text-xs text-gray-600">
           {draft.shape === "bezel" ? "Recess shape" : "Face shape"}
           <select
