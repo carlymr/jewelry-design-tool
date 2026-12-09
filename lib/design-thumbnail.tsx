@@ -30,10 +30,11 @@ const PAD_MM = 4;
 const FACE_PX = 240;
 
 /** The slice of the strand to draw: THUMB_ELEMENTS long, centred on the first
- * cabochon, or on the middle element when the strand has none. */
+ * focal piece (a cabochon or a ready-made pendant), or on the middle element
+ * when the strand has none. */
 export function thumbnailWindow<T extends { visual: BeadVisual | null }>(elements: T[]): T[] {
   if (elements.length === 0) return [];
-  let anchor = elements.findIndex((e) => e.visual?.shape === "cabochon");
+  let anchor = elements.findIndex((e) => e.visual?.shape === "cabochon" || e.visual?.shape === "pendant");
   if (anchor < 0) anchor = Math.floor(elements.length / 2);
   const half = Math.floor(THUMB_ELEMENTS / 2);
   const start = Math.max(0, Math.min(anchor - half, elements.length - THUMB_ELEMENTS));

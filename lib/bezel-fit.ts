@@ -1,4 +1,4 @@
-import { recessOf, type BeadVisual } from "./bead-visual";
+import { hangs, recessOf, type BeadVisual } from "./bead-visual";
 import { beadLengthMm, CABOCHON_ADVANCE_MM } from "./strand-spacing";
 import type { DesignBead, Material } from "./types";
 
@@ -120,8 +120,9 @@ export function resolveSetting(
   return setting?.visual?.shape === "bezel" ? setting : undefined;
 }
 
-/** The bail a placed cabochon actually hangs from (GRA-61): `bail_id` resolved
- * to a material, while the bead's material is still a cabochon, the bail still
+/** The bail a placed piece actually hangs from (GRA-61): `bail_id` resolved
+ * to a material, while the bead's material is still a hanging shape (cabochon,
+ * pendant or bezel setting), the bail still
  * exists as a bail, and the stone isn't set in a bezel (a set stone hangs from
  * its bezel's loop, so the setting wins). A stale id resolves to nothing, the
  * same way a stale setting does. */
@@ -130,7 +131,7 @@ export function resolveBail(
   materialById: Map<string, Material>
 ): Material | undefined {
   if (!bead.bail_id) return undefined;
-  if (materialById.get(bead.material_id)?.visual?.shape !== "cabochon") return undefined;
+  if (!hangs(materialById.get(bead.material_id)?.visual)) return undefined;
   if (resolveSetting(bead, materialById)) return undefined;
   const bail = materialById.get(bead.bail_id);
   return bail?.visual?.shape === "bail" ? bail : undefined;
