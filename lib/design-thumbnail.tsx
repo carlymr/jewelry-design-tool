@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { Bead } from "@/components/BeadSwatch";
-import type { BeadVisual } from "@/lib/bead-visual";
-import { beadLengthMm, isPendant, pendantGeometry } from "@/lib/strand-spacing";
+import { inlineTurn, type BeadVisual } from "@/lib/bead-visual";
+import { beadLengthMm, beadWidthMm, isPendant, pendantGeometry } from "@/lib/strand-spacing";
 import { DESIGN_PHOTOS_BUCKET, deleteDesignPhotos } from "@/lib/design-photos";
 import { materialFaceUrls, type FaceImage } from "@/lib/material-faces";
 import { updateDesign } from "@/lib/designs";
@@ -59,7 +59,7 @@ function ThumbnailStrand({
     return item;
   });
   const total = x;
-  const halfWidth = Math.max(0, ...visuals.map((v) => (v && !isPendant(v) ? v.width_mm / 2 : 0)));
+  const halfWidth = Math.max(0, ...visuals.map((v) => (v && !isPendant(v) ? beadWidthMm({ visual: v }) / 2 : 0)));
   const drop = Math.max(0, ...visuals.map((v) => (v && isPendant(v) ? pendantGeometry(v).drop : 0)));
   // A pendant's stone is centred on its slot and can be wider than the slot, so
   // the picture also covers the widest stone's horizontal reach.
@@ -90,7 +90,7 @@ function ThumbnailStrand({
         // turn; an inline element is centred on the string.
         const g = isPendant(v) ? pendantGeometry(v) : null;
         const stoneY = g ? g.stoneTop + g.stoneL / 2 : 0;
-        const turn = g ? g.turn : 0;
+        const turn = g ? g.turn : inlineTurn(v);
         // The stone is turned by `turn` as a whole, so its photo is turned back
         // by the same amount to read as taken (as the board does).
         const faceImage: FaceImage | null = face ? { href: face, rotation: (360 - turn) % 360 } : null;

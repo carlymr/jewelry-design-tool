@@ -11,6 +11,7 @@ import {
   attachmentLabel,
   hangs as isHangingShape,
   hasOutline,
+  turns,
   type CabOutline,
   type ChainStyle,
   type DrillType,
@@ -276,6 +277,9 @@ export function LotToggle({
   );
 }
 
+const TURN_HELP =
+  "Length and width of the shape as drawn (a teardrop's length runs from its point to its round end). Unturned, the length runs along the string. For one drilled across its width, or pointing the other way, use Turned on the string in the material's details; turning it doesn't change these numbers.";
+
 /** Field labels for the two axes, by what the shape stores in them. */
 function sizeLabels(shape: VisualShape): { length: string; width: string } {
   switch (shape) {
@@ -287,7 +291,10 @@ function sizeLabels(shape: VisualShape): { length: string; width: string } {
     case "chain":
       return { length: "Per element (mm)", width: "Link width (mm)" };
     default:
-      return { length: "Along strand (mm)", width: "Across (mm)" };
+      // A bead's length runs along the string unless it is turned.
+      return turns({ shape })
+        ? { length: "Length (mm)", width: "Width (mm)" }
+        : { length: "Along strand (mm)", width: "Across (mm)" };
   }
 }
 
@@ -413,8 +420,9 @@ export function VisualFields({
               className={`${fieldClass} mt-1`}
             />
           </label>
-          {/* A hanging cabochon turns on the string instead; see Turned on the string. */}
-          {!hangs && (
+          {/* Beads, stones and pendants turn on the string instead (Turned on
+              the string): swapping the numbers would only squash the shape. */}
+          {!turns(draft) && (
             <button
               type="button"
               onClick={() =>
@@ -449,12 +457,14 @@ export function VisualFields({
                 ? draft.shape === "bezel"
                   ? "The whole piece, frame and loop included. The recess below is what decides which stones fit. To change which way it hangs, use Turned on the string."
                   : "Enter the length (long side) and width. To change which way it hangs, use Turned on the string. Turning it doesn't change these numbers."
-                : isHangingShape(draft)
-                  ? "The length runs along the string, through the hole or from loop to loop. If it was entered the wrong way, swap the two."
-                  : draft.shape === "bezel"
-                    ? "The whole piece, frame and loop included. The recess below is what decides which stones fit."
+                : draft.shape === "bezel"
+                  ? "The whole piece, frame and loop included. The recess below is what decides which stones fit. To change which way it sits on the string, use Turned on the string."
+                  : isHangingShape(draft)
+                    ? TURN_HELP
                     : "Length is the long axis, which hangs vertically."
-              : "“Along strand” is the direction the string passes through. If the bead is drawn turned the wrong way, swap the two."}
+              : turns(draft)
+                ? TURN_HELP
+                : "“Along strand” is the direction the string passes through. If it is drawn turned the wrong way, swap the two."}
         </p>
       </div>
       {draft.shape === "bezel" && (

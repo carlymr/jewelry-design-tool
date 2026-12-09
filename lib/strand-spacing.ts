@@ -1,4 +1,4 @@
-import { pendantAttachment, stoneTurn, type BeadVisual } from "./bead-visual";
+import { inlineTurn, pendantAttachment, stoneTurn, type BeadVisual } from "./bead-visual";
 
 // How far each element advances the strand, shared by the design board and
 // the photo import's preview so both place elements the same way.
@@ -50,12 +50,16 @@ export function sideDrilledAcrossMm(v: BeadVisual | null | undefined): number | 
   return across > 0 ? across : CABOCHON_ADVANCE_MM;
 }
 
+// A stone or pendant that strings inline and is turned a quarter turn
+// (drilled across its width) puts its width along the string.
+const crossways = (v: BeadVisual | null | undefined) => inlineTurn(v) % 180 !== 0;
+
 export const beadLengthMm = (m: { visual?: BeadVisual | null } | undefined) =>
   sideDrilledAcrossMm(m?.visual) ??
   (isPendant(m?.visual)
     ? CABOCHON_ADVANCE_MM
-    : m?.visual?.length_mm ?? FALLBACK_BEAD_MM);
+    : (crossways(m?.visual) ? m?.visual?.width_mm : m?.visual?.length_mm) ?? FALLBACK_BEAD_MM);
 export const beadWidthMm = (m: { visual?: BeadVisual | null } | undefined) =>
   isPendant(m?.visual)
     ? CABOCHON_ADVANCE_MM
-    : m?.visual?.width_mm ?? FALLBACK_BEAD_MM;
+    : (crossways(m?.visual) ? m?.visual?.length_mm : m?.visual?.width_mm) ?? FALLBACK_BEAD_MM;

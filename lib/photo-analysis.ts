@@ -1,4 +1,4 @@
-import { fmtMm, formatSizeMm, hangs, hasOutline, stoneTurn, type BeadVisual } from "./bead-visual";
+import { fmtMm, formatSizeMm, hangs, hasOutline, turns, type BeadVisual } from "./bead-visual";
 
 // Reading a material from a photo (GRA-9, GRA-50): what app/api/analyze-photo
 // reports, and how a reading is applied. Pure (the route imports it); the
@@ -54,8 +54,8 @@ export function mergePhotoVisual(
   let v: BeadVisual = take.look ? { ...next } : { ...prior };
   if (take.look) {
     // Hand-set details outrank the photo, as they do a refresh from the name.
+    if (turns(v)) v.turn = turns(prior) ? prior.turn ?? null : null;
     if (hangs(v)) {
-      v.turn = hangs(prior) ? stoneTurn(prior) : null;
       v.drill = next.drill ?? (hangs(prior) ? prior.drill ?? null : null);
     }
     if (hasOutline(v) && !take.outline) {

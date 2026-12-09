@@ -1082,7 +1082,7 @@ export default function BeadSwatch({
   // A hanging cabochon is drawn turned as the board places it, so the preview
   // matches the strand. A quarter or three-quarter turn swaps the footprint's
   // width and height. The face photo is turned back by the same amount.
-  const turn = turnsOnString(visual, composed) ? stoneTurn(visual) : 0;
+  const turn = turnsOnString(visual, composed) ? stoneTurn(visual, composed ? true : undefined) : 0;
   const swapped = turn % 180 !== 0;
   const w = Math.max(2, swapped ? box.W : box.L);
   const h = Math.max(2, swapped ? box.L : box.W);

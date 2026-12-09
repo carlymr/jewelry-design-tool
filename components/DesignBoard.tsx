@@ -52,6 +52,7 @@ import {
 import {
   pendantAttachment,
   stoneTurn,
+  inlineTurn,
   colorFamilyOf,
   formatSizeMm,
   sizeBucketOf,
@@ -1416,7 +1417,7 @@ export default function DesignBoard({
       if (!v) return 0;
       // The drop is the stone's length when it is turned to hang vertically,
       // otherwise its width (see the pendant branch of the strand).
-      const vertical = stoneTurn(v) % 180 !== 0;
+      const vertical = stoneTurn(v, true) % 180 !== 0;
       if (p.setting?.visual) {
         const box = settingBoxPx(p.setting.visual, 1, v);
         return vertical ? box.L : box.W;
@@ -2135,7 +2136,7 @@ export default function DesignBoard({
                   : { L: visual.length_mm * pxPerMm, W: visual.width_mm * pxPerMm };
                 // The stone is turned as its stored turn says; a quarter or
                 // three-quarter turn puts its length across the drop instead.
-                const turn = stoneTurn(visual);
+                const turn = stoneTurn(visual, true);
                 const vertical = turn % 180 !== 0;
                 const stoneL = vertical ? box.L : box.W;
                 const stoneW = vertical ? box.W : box.L;
@@ -2241,12 +2242,18 @@ export default function DesignBoard({
                       />
                     )}
                     {visual ? (
-                      <Bead
-                        visual={visual}
-                        pxPerMm={pxPerMm}
-                        seed={p.material?.id ?? "missing"}
-                        face={faceUrlOf(p.material, faceUrls)}
-                      />
+                      // A stone or pendant strung inline is turned by its
+                      // stored turn (a quarter turn: drilled across its width).
+                      <g
+                        transform={`translate(${lengthPx / 2}, ${widthPx / 2}) rotate(${inlineTurn(visual)}) translate(${(-visual.length_mm * pxPerMm) / 2}, ${(-visual.width_mm * pxPerMm) / 2})`}
+                      >
+                        <Bead
+                          visual={visual}
+                          pxPerMm={pxPerMm}
+                          seed={p.material?.id ?? "missing"}
+                          face={faceUrlOf(p.material, faceUrls, -inlineTurn(visual))}
+                        />
+                      </g>
                     ) : (
                       <g>
                         <ellipse
