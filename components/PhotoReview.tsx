@@ -23,8 +23,11 @@ import type { Material, NewMaterial } from "@/lib/types";
 /** The fields a photo can change on an existing row. */
 export type PhotoPatch = Pick<Partial<NewMaterial>, "name" | "quantity" | "visual">;
 
+/** An unset outline draws as an oval, except on a connector: a plain bar. */
+const outlineKey = (v: BeadVisual | null | undefined) =>
+  v?.outline ?? (v?.shape === "connector" ? "bar" : "oval");
 const outlineLabel = (v: BeadVisual | null | undefined) =>
-  CAB_OUTLINE_LABELS[v?.outline ?? "oval"];
+  v?.outline ? CAB_OUTLINE_LABELS[v.outline] : v?.shape === "connector" ? "Plain bar" : CAB_OUTLINE_LABELS.oval;
 
 /** An object URL for a picked file, revoked when it changes or unmounts. */
 export function useObjectUrl(file: File | null): string | null {
@@ -75,7 +78,7 @@ export function PhotoReviewDialog({
   const offerLook = !faceSaved;
   const offerSize = !!prior && sizeDiffers(prior, next);
   const offerOutline =
-    hasOutline(next) && hasOutline(prior) && (next.outline ?? "oval") !== (prior?.outline ?? "oval");
+    hasOutline(next) && hasOutline(prior) && outlineKey(next) !== outlineKey(prior);
   const offerName = analysis.name.trim() !== "" && analysis.name.trim() !== material.name;
   const stockTracked = tracksStock(material) && analysis.count !== null;
   const usedKnown = typeof used === "number";

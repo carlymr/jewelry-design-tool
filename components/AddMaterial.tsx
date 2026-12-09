@@ -49,6 +49,7 @@ const emptyLook = (): VisualDraft => ({
   width_mm: "",
   drill: "",
   outline: "",
+  chain_style: "",
 });
 
 interface Props {
