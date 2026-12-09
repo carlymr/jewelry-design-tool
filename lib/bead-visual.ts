@@ -338,6 +338,14 @@ export const turns = (v: { shape: string } | null | undefined) =>
  * wire or a placeholder) rather than stringing inline. Beads never do. */
 export const hangsBelow = (v: BeadVisual) => hangs(v) && pendantAttachment(v) !== "inline";
 
+/** Diameter (mm) of each end loop of a bezel connector (a bezel with a loop
+ * at each end), 0 for anything else. The loops sit outside the frame, so the
+ * piece takes its length plus two loops on the string. */
+export function connectorLoopMm(v: BeadVisual | null | undefined): number {
+  if (!v || v.shape !== "bezel" || v.drill !== "both-ends") return 0;
+  return Math.min(3, Math.max(1.5, Math.min(v.length_mm, v.width_mm) * 0.15));
+}
+
 /** Whether a piece is drawn turned by `stoneTurn`: every turnable shape,
  * whether it hangs below the string or strings inline. (`setting` is kept for
  * callers that pass a bezel; a set stone hangs, which `stoneTurn` is told.) */

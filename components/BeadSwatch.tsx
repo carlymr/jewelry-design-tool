@@ -2,6 +2,7 @@
 
 import { memo, useId } from "react";
 import {
+  connectorLoopMm,
   inlineTurn,
   pendantAttachment,
   stoneTurn,
@@ -316,13 +317,6 @@ function shapeElement(visual: BeadVisual, L: number, W: number, rand: () => numb
   }
 }
 
-/** A bezel connector's end loops (radius `r`, px) sit inside its length, and
- * its frame is drawn at `k` of the piece's size to make room for them. */
-function connectorLoops(L: number, W: number): { r: number; k: number } {
-  const r = Math.min(Math.max(1, W * 0.08), L * 0.06);
-  return { r, k: Math.max(0.1, (L - r * 4) / L) };
-}
-
 /** Whether a bezel setting links into the strand (a loop at each end)
  * rather than hanging below it. */
 const linksInline = (bezel: BeadVisual) => pendantAttachment(bezel) === "inline";
@@ -609,19 +603,17 @@ function componentElement(
       const along = recess.length_mm >= recess.width_mm === v.length_mm >= v.width_mm;
       const [rl, rw] = along ? [recess.length_mm, recess.width_mm] : [recess.width_mm, recess.length_mm];
       if (v.drill === "both-ends") {
-        // A bezel connector: the frame between a loop at each end, all
-        // inside the piece's length, shrunk evenly (connectorFrameScale) so
-        // its shape isn't squashed.
-        const { r, k } = connectorLoops(L, W);
-        const sw = Math.max(0.6, r * 0.5);
+        // A bezel connector: the frame at full size, with a loop outside
+        // each end (connectorLoopMm), drawn past the box's ends; the strand
+        // leaves room for them.
+        const r = (connectorLoopMm(v) * scale) / 2;
+        const sw = Math.max(0.6, r * 0.45);
         return (
           <g>
-            {[r, L - r].map((cx) => (
+            {[-r * 0.9, L + r * 0.9].map((cx) => (
               <circle key={cx} cx={cx} cy={W / 2} r={Math.max(0.4, r - sw / 2)} fill="none" stroke={paint} strokeWidth={sw} />
             ))}
-            <g transform={`translate(${(L * (1 - k)) / 2}, ${(W * (1 - k)) / 2})`}>
-              {bezelFrame(v.outline, recess.outline, L * k, W * k, rl * scale * k, rw * scale * k, paint, seed)}
-            </g>
+            {bezelFrame(v.outline, recess.outline, L, W, rl * scale, rw * scale, paint, seed)}
           </g>
         );
       }
@@ -842,7 +834,7 @@ export const Bead = memo(function Bead({ visual, pxPerMm, seed = "bead", setting
         <g>
           <defs>{finishGradient(metalId, setting)}</defs>
           {componentElement(bezel, box.L, box.W, `url(#${metalId})`, seed)}
-          <g transform={`translate(${box.L / 2}, ${box.W / 2}) rotate(${quarter ? 90 : 0}) scale(${connectorLoops(box.L, box.W).k}) translate(${-L / 2}, ${-W / 2})`}>
+          <g transform={`translate(${box.L / 2}, ${box.W / 2}) rotate(${quarter ? 90 : 0}) translate(${-L / 2}, ${-W / 2})`}>
             <Bead
               visual={visual}
               pxPerMm={pxPerMm}
@@ -1112,9 +1104,11 @@ export default function BeadSwatch({
   const composed =
     setting && visual.shape === "cabochon" && setting.shape === "bezel" ? setting : null;
   // Scale to the element's footprint — the setting's box when framed.
+  // A bezel connector's end loops sit outside its box, so they count too.
+  const loopMm = connectorLoopMm(composed ?? visual);
   const extentMm = composed
-    ? Math.max(settingBoxPx(composed, 1, visual).L, settingBoxPx(composed, 1, visual).W, 1)
-    : Math.max(visual.length_mm, visual.width_mm, 1);
+    ? Math.max(settingBoxPx(composed, 1, visual).L + 2 * loopMm, settingBoxPx(composed, 1, visual).W, 1)
+    : Math.max(visual.length_mm + 2 * loopMm, visual.width_mm, 1);
   const pxPerMm = size / extentMm;
   const box = composed
     ? settingBoxPx(composed, pxPerMm, visual)
@@ -1130,8 +1124,9 @@ export default function BeadSwatch({
         ? stoneTurn(visual, composed ? true : undefined)
         : 0;
   const swapped = turn % 180 !== 0;
-  const w = Math.max(2, swapped ? box.W : box.L);
-  const h = Math.max(2, swapped ? box.L : box.W);
+  const footL = box.L + 2 * loopMm * pxPerMm;
+  const w = Math.max(2, swapped ? box.W : footL);
+  const h = Math.max(2, swapped ? footL : box.W);
   return (
     <svg
       width={w}

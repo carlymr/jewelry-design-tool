@@ -1,4 +1,4 @@
-import { inlineTurn, pendantAttachment, stoneTurn, type BeadVisual } from "./bead-visual";
+import { connectorLoopMm, inlineTurn, pendantAttachment, stoneTurn, type BeadVisual } from "./bead-visual";
 
 // How far each element advances the strand, shared by the design board and
 // the photo import's preview so both place elements the same way.
@@ -54,12 +54,16 @@ export function sideDrilledAcrossMm(v: BeadVisual | null | undefined): number | 
 // (drilled across its width) puts its width along the string.
 const crossways = (v: BeadVisual | null | undefined) => inlineTurn(v) % 180 !== 0;
 
+// A bezel connector's length includes its end loops, outside the frame.
+const lengthWithLoops = (v: BeadVisual | null | undefined) =>
+  v ? v.length_mm + 2 * connectorLoopMm(v) : undefined;
+
 export const beadLengthMm = (m: { visual?: BeadVisual | null } | undefined) =>
   sideDrilledAcrossMm(m?.visual) ??
   (isPendant(m?.visual)
     ? CABOCHON_ADVANCE_MM
-    : (crossways(m?.visual) ? m?.visual?.width_mm : m?.visual?.length_mm) ?? FALLBACK_BEAD_MM);
+    : (crossways(m?.visual) ? m?.visual?.width_mm : lengthWithLoops(m?.visual)) ?? FALLBACK_BEAD_MM);
 export const beadWidthMm = (m: { visual?: BeadVisual | null } | undefined) =>
   isPendant(m?.visual)
     ? CABOCHON_ADVANCE_MM
-    : (crossways(m?.visual) ? m?.visual?.length_mm : m?.visual?.width_mm) ?? FALLBACK_BEAD_MM;
+    : (crossways(m?.visual) ? lengthWithLoops(m?.visual) : m?.visual?.width_mm) ?? FALLBACK_BEAD_MM;
