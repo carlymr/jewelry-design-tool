@@ -1,4 +1,4 @@
-import { hangs, recessOf, type BeadVisual } from "./bead-visual";
+import { hangs, pendantAttachment, recessOf, type BeadVisual } from "./bead-visual";
 import { beadLengthMm, CABOCHON_ADVANCE_MM } from "./strand-spacing";
 import type { DesignBead, Material } from "./types";
 
@@ -146,7 +146,11 @@ export const resolveMount = (bead: DesignBead, materialById: Map<string, Materia
  * board and the pricing tab share. A stone in a bezel takes its bail loop's
  * width; a stone on a bail takes the bail's; anything else its own. */
 export function advanceMm(bead: DesignBead, materialById: Map<string, Material>): number {
-  if (resolveSetting(bead, materialById)) return CABOCHON_ADVANCE_MM;
+  const setting = resolveSetting(bead, materialById);
+  // A bezel connector links inline: the set stone takes the connector's
+  // length on the string. Any other setting hangs from its loop.
+  if (setting?.visual && pendantAttachment(setting.visual) === "inline") return beadLengthMm(setting);
+  if (setting) return CABOCHON_ADVANCE_MM;
   const bail = resolveBail(bead, materialById);
   // A bail recorded with no real length would take no room and stack the
   // pendant on its neighbour, so it falls back to the generic loop's width.

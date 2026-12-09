@@ -2,6 +2,8 @@
 
 import { memo, useId } from "react";
 import {
+  inlineTurn,
+  pendantAttachment,
   stoneTurn,
   turnsOnString,
   type BeadVisual,
@@ -314,6 +316,17 @@ function shapeElement(visual: BeadVisual, L: number, W: number, rand: () => numb
   }
 }
 
+/** A bezel connector's end loops (radius `r`, px) sit inside its length, and
+ * its frame is drawn at `k` of the piece's size to make room for them. */
+function connectorLoops(L: number, W: number): { r: number; k: number } {
+  const r = Math.min(Math.max(1, W * 0.08), L * 0.06);
+  return { r, k: Math.max(0.1, (L - r * 4) / L) };
+}
+
+/** Whether a bezel setting links into the strand (a loop at each end)
+ * rather than hanging below it. */
+const linksInline = (bezel: BeadVisual) => pendantAttachment(bezel) === "inline";
+
 /** Box (px) a cabochon-in-bezel pendant occupies: the setting's outer
  * size, turned so its recess lines up with `stone`'s long axis (a fit is
  * judged long-to-long, so the bezel may have been recorded the other way
@@ -323,7 +336,10 @@ export function settingBoxPx(
   pxPerMm: number,
   stone: BeadVisual
 ): { L: number; W: number } {
-  const outer = alignedOuterMm(normalizeBezel(setting), stone);
+  const bezel = normalizeBezel(setting);
+  // A bezel connector keeps its own axes: its loops are on its length, which
+  // runs along the string, and the stone is turned to lie in the recess.
+  const outer = linksInline(bezel) ? bezel : alignedOuterMm(bezel, stone);
   return { L: outer.length_mm * pxPerMm, W: outer.width_mm * pxPerMm };
 }
 
@@ -594,18 +610,17 @@ function componentElement(
       const [rl, rw] = along ? [recess.length_mm, recess.width_mm] : [recess.width_mm, recess.length_mm];
       if (v.drill === "both-ends") {
         // A bezel connector: the frame between a loop at each end, all
-        // inside the piece's length.
-        const r = Math.min(Math.max(1, W * 0.12), L * 0.08);
+        // inside the piece's length, shrunk evenly (connectorFrameScale) so
+        // its shape isn't squashed.
+        const { r, k } = connectorLoops(L, W);
         const sw = Math.max(0.6, r * 0.5);
-        const frameL = Math.max(1, L - r * 4);
-        const k = Math.min(1, frameL / L);
         return (
           <g>
             {[r, L - r].map((cx) => (
               <circle key={cx} cx={cx} cy={W / 2} r={Math.max(0.4, r - sw / 2)} fill="none" stroke={paint} strokeWidth={sw} />
             ))}
-            <g transform={`translate(${r * 2}, 0)`}>
-              {bezelFrame(v.outline, recess.outline, frameL, W, rl * scale * k, rw * scale, paint, seed)}
+            <g transform={`translate(${(L * (1 - k)) / 2}, ${(W * (1 - k)) / 2})`}>
+              {bezelFrame(v.outline, recess.outline, L * k, W * k, rl * scale * k, rw * scale * k, paint, seed)}
             </g>
           </g>
         );
@@ -813,6 +828,31 @@ export const Bead = memo(function Bead({ visual, pxPerMm, seed = "bead", setting
     const box = settingBoxPx(bezel, pxPerMm, visual);
     const recess = alignedRecessMm(bezel, visual);
     const metalId = `bs-${uid}`;
+    if (linksInline(bezel)) {
+      // A bezel connector: drawn as the empty connector (frame between a
+      // loop at each end, in its own axes), the stone centered in its recess
+      // and turned a quarter when its long axis lies across the piece's.
+      const own = recessOf(bezel);
+      const recessAlong =
+        own.length_mm >= own.width_mm === bezel.length_mm >= bezel.width_mm
+          ? own.length_mm >= own.width_mm
+          : own.length_mm < own.width_mm;
+      const quarter = visual.length_mm >= visual.width_mm !== recessAlong;
+      return (
+        <g>
+          <defs>{finishGradient(metalId, setting)}</defs>
+          {componentElement(bezel, box.L, box.W, `url(#${metalId})`, seed)}
+          <g transform={`translate(${box.L / 2}, ${box.W / 2}) rotate(${quarter ? 90 : 0}) scale(${connectorLoops(box.L, box.W).k}) translate(${-L / 2}, ${-W / 2})`}>
+            <Bead
+              visual={visual}
+              pxPerMm={pxPerMm}
+              seed={seed}
+              face={face && quarter ? { ...face, rotation: face.rotation - 90 } : face}
+            />
+          </g>
+        </g>
+      );
+    }
     return (
       <g>
         <defs>{finishGradient(metalId, setting)}</defs>
@@ -1082,7 +1122,13 @@ export default function BeadSwatch({
   // A hanging cabochon is drawn turned as the board places it, so the preview
   // matches the strand. A quarter or three-quarter turn swaps the footprint's
   // width and height. The face photo is turned back by the same amount.
-  const turn = turnsOnString(visual, composed) ? stoneTurn(visual, composed ? true : undefined) : 0;
+  // A stone set in a bezel connector is turned as the connector is.
+  const turn =
+    composed && linksInline(composed)
+      ? inlineTurn(composed)
+      : turnsOnString(visual, composed)
+        ? stoneTurn(visual, composed ? true : undefined)
+        : 0;
   const swapped = turn % 180 !== 0;
   const w = Math.max(2, swapped ? box.W : box.L);
   const h = Math.max(2, swapped ? box.L : box.W);

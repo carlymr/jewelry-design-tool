@@ -151,6 +151,12 @@ function readPins(key: string): string[] {
   }
 }
 
+/** Whether a placed stone sits in a bezel connector (a loop at each end), so
+ * it links into the strand like a bead rather than hanging below it. */
+function inlineSetting(p: { setting?: { visual?: BeadVisual | null } | null }): boolean {
+  return !!p.setting?.visual && pendantAttachment(p.setting.visual) === "inline";
+}
+
 /** Where a stone sits when it hangs from a real bail (GRA-61), at a given
  * scale. The bail draws in its own length × width box with its loop at the
  * top and its prongs pinching down to a point (see BeadSwatch's "bail"), so
@@ -1408,7 +1414,10 @@ export default function DesignBoard({
   };
 
   // --- strand rendering constants ---
-  const maxWidthMm = Math.max(10, ...strand.placed.map((p) => beadWidthMm(p.material)));
+  const maxWidthMm = Math.max(
+    10,
+    ...strand.placed.map((p) => beadWidthMm(inlineSetting(p) ? p.setting! : p.material))
+  );
   // Extra vertical room below the string for hanging cabochon pendants.
   const pendantDropMm = Math.max(
     0,
@@ -1418,6 +1427,7 @@ export default function DesignBoard({
       // The drop is the stone's length when it is turned to hang vertically,
       // otherwise its width (see the pendant branch of the strand).
       const vertical = stoneTurn(v, true) % 180 !== 0;
+      if (inlineSetting(p)) return 0;
       if (p.setting?.visual) {
         const box = settingBoxPx(p.setting.visual, 1, v);
         return vertical ? box.L : box.W;
@@ -2117,7 +2127,10 @@ export default function DesignBoard({
                 the same drawing works straight or curved */}
             {strand.placed.map((p) => {
               const visual = p.material?.visual ?? null;
-              const widthMm = beadWidthMm(p.material);
+              // A stone in a bezel connector strings inline, drawn at the
+              // connector's size and turned as the connector is.
+              const linkSetting = inlineSetting(p) ? p.setting!.visual! : null;
+              const widthMm = beadWidthMm(linkSetting ? p.setting! : p.material);
               const selected = range && p.index >= range.start && p.index <= range.end;
               const centerS = p.xMm + p.lengthMm / 2;
               const lengthPx = p.lengthMm * pxPerMm;
@@ -2126,7 +2139,7 @@ export default function DesignBoard({
               // A real bail from inventory (GRA-61), drawn in place of the
               // generic ring. A stone on one always hangs.
               const realBail = p.bail?.visual ?? null;
-              if (visual && (setting || realBail || isPendant(visual))) {
+              if (visual && !linkSetting && (setting || realBail || isPendant(visual))) {
                 // Pendant local frame: the string at the origin, stone hanging
                 // toward +y. On the worn curve, +y is rotated to gravity
                 // (drape) or radially outward (bracelet). A set stone's box
@@ -2245,13 +2258,14 @@ export default function DesignBoard({
                       // A stone or pendant strung inline is turned by its
                       // stored turn (a quarter turn: drilled across its width).
                       <g
-                        transform={`translate(${lengthPx / 2}, ${widthPx / 2}) rotate(${inlineTurn(visual)}) translate(${(-visual.length_mm * pxPerMm) / 2}, ${(-visual.width_mm * pxPerMm) / 2})`}
+                        transform={`translate(${lengthPx / 2}, ${widthPx / 2}) rotate(${inlineTurn(linkSetting ?? visual)}) translate(${(-(linkSetting ?? visual).length_mm * pxPerMm) / 2}, ${(-(linkSetting ?? visual).width_mm * pxPerMm) / 2})`}
                       >
                         <Bead
                           visual={visual}
+                          setting={linkSetting}
                           pxPerMm={pxPerMm}
                           seed={p.material?.id ?? "missing"}
-                          face={faceUrlOf(p.material, faceUrls, -inlineTurn(visual))}
+                          face={faceUrlOf(p.material, faceUrls, -inlineTurn(linkSetting ?? visual))}
                         />
                       </g>
                     ) : (
