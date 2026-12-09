@@ -67,9 +67,9 @@ export const DRILL_TYPES = ["none", "front-back", "top", "center"] as const;
 export type DrillType = (typeof DRILL_TYPES)[number];
 export const DRILL_LABELS: Record<DrillType, string> = {
   none: "Undrilled (needs setting)",
-  "front-back": "Front-to-back (pinch bail)",
-  top: "Top-drilled (hangs from wire)",
-  center: "Center-drilled (strings inline)",
+  "front-back": "Front-to-back near the top (pinch bail)",
+  top: "Side-drilled across the top (hangs from the wire)",
+  center: "Drilled through the length (strings inline)",
 };
 
 // Face outline of a cabochon (or the recess of a bezel setting). Round vs
@@ -175,7 +175,7 @@ export const BeadVisualSchema = z.object({
     .enum(DRILL_TYPES)
     .nullable()
     .describe(
-      "Cabochons only (null for everything else). How the stone is drilled, which decides how it attaches: 'none' = undrilled, needs a bezel setting or glue-on bail; 'front-back' = hole through the face, hangs from a pinch bail; 'top' = lengthwise hole across the top, strings directly and hangs as a pendant; 'center' = lengthwise hole through the middle, strings inline like a bead. Null when a cabochon is drilled but the receipt doesn't say how."
+      "Cabochons only (null for everything else). How the stone is drilled, which decides how it attaches: 'none' = undrilled, needs a bezel setting or glue-on bail; 'front-back' = hole through the face, hangs from a pinch bail; 'top' = side-drilled: a hole running side to side across the top edge, parallel to the face, so the wire passes straight through and the stone hangs below it; 'center' = drilled through the stone's length (or across its middle), so the wire passes through the body and it strings inline like a bead. Null when a cabochon is drilled but the receipt doesn't say how."
     ),
   outline: z
     .enum(CAB_OUTLINES)
