@@ -508,6 +508,7 @@ export default function MaterialDetailModal({
           {look && !lot && (
             <VisualFields
               draft={look}
+              category={stock.category}
               onChange={setLookDraft}
               busy={busy}
               turnControl={
