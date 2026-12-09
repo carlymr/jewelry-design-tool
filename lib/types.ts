@@ -4,6 +4,11 @@ import type { DesignShipping } from "./shipping";
 export const CATEGORIES = [
   "Beads",
   "Cabochons",
+  "Pendants & charms",
+  "Bezel settings",
+  "Bails",
+  "Connectors",
+  "Chain",
   "Findings",
   "Wire",
   "Stringing",
@@ -15,7 +20,16 @@ export const CATEGORIES = [
  * offers (anything else with a generated visual is placeable too) and the
  * default when specifying a material out of a lot. Wire/cord/tools stay
  * inventory-only. */
-export const PLACEABLE_CATEGORIES = new Set<string>(["Beads", "Cabochons", "Findings"]);
+export const PLACEABLE_CATEGORIES = new Set<string>([
+  "Beads",
+  "Cabochons",
+  "Pendants & charms",
+  "Bezel settings",
+  "Bails",
+  "Connectors",
+  "Chain",
+  "Findings",
+]);
 
 /** The categories actually present in a set of materials, in CATEGORIES order
  * with any unrecognized ones (free-text rows) appended alphabetically. Filter

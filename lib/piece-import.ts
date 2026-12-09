@@ -1,6 +1,7 @@
 import { apiHeaders } from "./auth";
 import type { BeadVisual } from "./bead-visual";
 import { GENERIC_CATALOG } from "./generic-catalog";
+import { categoryForShape } from "./categories";
 import {
   addMaterials,
   ensureGenericMaterial,
@@ -176,7 +177,9 @@ export async function resolveMaterials(
 
     if (!m.visual) throw new Error(`Pick a material for "${m.name}" before creating the design.`);
 
-    const category = CATEGORY_FOR_KIND[m.kind];
+    // Hardware is filed by what it is: a bezel, bail, connector or chain
+    // each has its own category.
+    const category = m.kind === "hardware" ? categoryForShape(m.visual.shape) : CATEGORY_FOR_KIND[m.kind];
     // The piece exists, so there are at least as many of this material as it
     // uses. Starting stock there keeps the new design from warning that it
     // needs more than the inventory holds. Cost is still the owner's to enter.

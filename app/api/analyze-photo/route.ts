@@ -7,7 +7,7 @@ import { getSupabaseConfig } from "@/lib/supabase-config";
 import { authorizedUser, isOwnUpload } from "@/lib/api-token";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { NAMING_CONVENTION } from "@/lib/naming";
-import { normalizeCategory } from "@/lib/categories";
+import { CATEGORY_GUIDE, normalizeCategory } from "@/lib/categories";
 import { SIZE_BASES } from "@/lib/photo-analysis";
 
 export const maxDuration = 60;
@@ -46,7 +46,7 @@ const ResponseSchema = z.object({
     ),
   category: z
     .string()
-    .describe("One of: Beads, Cabochons, Findings, Wire, Stringing, Tools, Other."),
+    .describe(CATEGORY_GUIDE),
   visual: BeadVisualSchema,
   size_basis: z
     .enum(SIZE_BASES)

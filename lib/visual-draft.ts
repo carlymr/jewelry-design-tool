@@ -60,6 +60,28 @@ export const CAB_PICK = "cabochon:";
 export const foldsCabOutline = (category: string | undefined, shape: VisualShape) =>
   category === "Cabochons" && shape === "cabochon";
 
+/** The component shapes each hardware category offers. */
+const COMPONENTS_BY_CATEGORY: Record<string, readonly VisualShape[]> = {
+  "Bezel settings": ["bezel"],
+  Bails: ["bail"],
+  Connectors: ["connector", "figure-eight", "triangle"],
+  Chain: ["chain"],
+  "Pendants & charms": ["triangle", "cabochon"],
+  Findings: ["jump-ring", "lobster-clasp", "toggle-clasp", "figure-eight"],
+};
+
+/** How the "Current (not a … shape)" note names each category. */
+const CATEGORY_NOUN: Record<string, string> = {
+  Beads: "bead",
+  Cabochons: "cabochon",
+  "Bezel settings": "bezel setting",
+  Bails: "bail",
+  Connectors: "connector",
+  Chain: "chain",
+  "Pendants & charms": "pendant",
+  Findings: "finding",
+};
+
 /** The Shape menu for a material's category: a cabochon lists its face
  * shapes, a bead the bead shapes, a finding the components. Any other
  * category gets everything. A current shape outside that list stays offered
@@ -81,16 +103,20 @@ export function shapeMenu(category: string | undefined, draft: VisualDraft): Sha
     ];
   } else if (category === "Beads") {
     groups = [beads];
-  } else if (category === "Findings") {
-    groups = [{ ...components, shapes: components.shapes.filter((s) => s.value !== "cabochon") }];
+  } else if (category && COMPONENTS_BY_CATEGORY[category]) {
+    const allowed = COMPONENTS_BY_CATEGORY[category];
+    groups = [{ ...components, shapes: components.shapes.filter((s) => allowed.includes(s.value)) }];
+    // Crimps, crimp covers and spacers are findings drawn as bead shapes.
+    if (category === "Findings") groups.push(beads);
   } else {
     return SHAPE_GROUPS;
   }
   const current = shapeMenuValue(category, draft);
+  const noun = CATEGORY_NOUN[category] ?? category.toLowerCase();
   if (!groups.some((g) => g.shapes.some((s) => s.value === current))) {
     const known = SHAPE_GROUPS.flatMap((g) => g.shapes).find((s) => s.value === draft.shape);
     groups = [
-      { label: "Current (not a " + category.toLowerCase().replace(/s$/, "") + " shape)", shapes: [{ value: draft.shape, label: known?.label ?? draft.shape }] },
+      { label: `Current (not a ${noun} shape)`, shapes: [{ value: draft.shape, label: known?.label ?? draft.shape }] },
       ...groups,
     ];
   }
