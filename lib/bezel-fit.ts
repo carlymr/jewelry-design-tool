@@ -1,4 +1,4 @@
-import type { BeadVisual } from "./bead-visual";
+import { recessOf, type BeadVisual } from "./bead-visual";
 import { beadLengthMm, CABOCHON_ADVANCE_MM } from "./strand-spacing";
 import type { DesignBead, Material } from "./types";
 
@@ -11,15 +11,16 @@ import type { DesignBead, Material } from "./types";
  * 25 mm stone rattles in a 30 mm setting. */
 export const FIT_SLACK_MM = 1.5;
 
-/** Long and short face dimensions. A cab's `length_mm` runs along the hole
- * axis and a bezel's along its recess, but a stone can be set either way
- * round, so fit compares long-to-long and short-to-short. */
-export const faceAxes = (v: BeadVisual): [number, number] => [
-  Math.max(v.length_mm, v.width_mm),
-  Math.min(v.length_mm, v.width_mm),
-];
+/** Long and short face dimensions: a stone's face, or a bezel's recess
+ * (not its outer size). A stone can be set either way round, so fit
+ * compares long-to-long and short-to-short. */
+export const faceAxes = (v: BeadVisual): [number, number] => {
+  const face = v.shape === "bezel" ? recessOf(v) : v;
+  return [Math.max(face.length_mm, face.width_mm), Math.min(face.length_mm, face.width_mm)];
+};
 
-const outlineOf = (v: BeadVisual) => v.outline ?? "oval";
+/** A stone's face outline, or a bezel's recess outline; null counts as oval. */
+const outlineOf = (v: BeadVisual) => (v.shape === "bezel" ? recessOf(v).outline : v.outline) ?? "oval";
 
 /** A material known to carry a bezel visual. */
 type Bezel = Material & { visual: BeadVisual };
@@ -37,18 +38,36 @@ export function fits(cab: BeadVisual, bezel: BeadVisual): boolean {
   return within(cabLong, recessLong) && within(cabShort, recessShort);
 }
 
-/** The bezel's recess oriented like the stone: if the two were recorded
- * with their long axes on different fields, swap so long lines up with
- * long. Rendering a set stone lays the stone inside this box. */
+/** `size` turned so its long axis lies on the same field as `like`'s. */
+function alignTo(
+  size: { length_mm: number; width_mm: number },
+  like: { length_mm: number; width_mm: number }
+): { length_mm: number; width_mm: number } {
+  return size.length_mm >= size.width_mm === like.length_mm >= like.width_mm
+    ? { length_mm: size.length_mm, width_mm: size.width_mm }
+    : { length_mm: size.width_mm, width_mm: size.length_mm };
+}
+
+/** The bezel's recess and outer size oriented like the stone: if the two
+ * were recorded with their long axes on different fields, swap so long
+ * lines up with long. Rendering a set stone lays it inside the recess,
+ * centered in the outer box. */
 export function alignedRecessMm(
   bezel: BeadVisual,
   stone: BeadVisual
 ): { length_mm: number; width_mm: number } {
-  const stoneLengthwise = stone.length_mm >= stone.width_mm;
-  const bezelLengthwise = bezel.length_mm >= bezel.width_mm;
-  return stoneLengthwise === bezelLengthwise
-    ? { length_mm: bezel.length_mm, width_mm: bezel.width_mm }
-    : { length_mm: bezel.width_mm, width_mm: bezel.length_mm };
+  return alignTo(recessOf(bezel), stone);
+}
+export function alignedOuterMm(
+  bezel: BeadVisual,
+  stone: BeadVisual
+): { length_mm: number; width_mm: number } {
+  // The outer box follows the recess, which follows the stone.
+  const recess = recessOf(bezel);
+  const outer = alignTo(bezel, recess);
+  return recess.length_mm >= recess.width_mm === stone.length_mm >= stone.width_mm
+    ? outer
+    : { length_mm: outer.width_mm, width_mm: outer.length_mm };
 }
 
 /** Bezel-setting materials in `materials` that fit `cab`, in name order. */

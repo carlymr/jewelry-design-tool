@@ -14,6 +14,7 @@ import {
   type ChainStyle,
   type DrillType,
 } from "@/lib/bead-visual";
+import { FIT_SLACK_MM } from "@/lib/bezel-fit";
 import { toCents } from "@/lib/lots";
 import {
   draftHangs,
@@ -280,7 +281,7 @@ function sizeLabels(shape: VisualShape): { length: string; width: string } {
     case "cabochon":
       return { length: "Length (mm)", width: "Width (mm)" };
     case "bezel":
-      return { length: "Recess length (mm)", width: "Recess width (mm)" };
+      return { length: "Overall length (mm)", width: "Overall width (mm)" };
     case "chain":
       return { length: "Per element (mm)", width: "Link width (mm)" };
     default:
@@ -349,7 +350,7 @@ export function VisualFields({
       </label>
       {outlined && folded !== "outline" ? (
         <label className="block text-xs text-gray-600">
-          {draft.shape === "bezel" ? "Recess shape" : draft.shape === "connector" ? "Outline" : "Face shape"}
+          {draft.shape === "bezel" ? "Outer shape" : draft.shape === "connector" ? "Outline" : "Face shape"}
           <select
             value={draft.outline}
             onChange={(e) => onChange({ outline: e.target.value as CabOutline | "" }, "outline")}
@@ -357,7 +358,11 @@ export function VisualFields({
             className={`${fieldClass} mt-1 bg-white`}
           >
             <option value="">
-              {draft.shape === "connector" ? "Plain bar with end loops" : "Not recorded (oval)"}
+              {draft.shape === "connector"
+                ? "Plain bar with end loops"
+                : draft.shape === "bezel"
+                  ? "Same shape as the recess"
+                  : "Not recorded (oval)"}
             </option>
             {CAB_OUTLINES.map((o) => (
               <option key={o} value={o}>
@@ -436,10 +441,60 @@ export function VisualFields({
                 ? "Enter the stone's length (long side) and width. To change which way it hangs, use Turned on the string. Turning it doesn't change these numbers."
                 : draft.shape === "cabochon"
                   ? "The length runs along the string through the hole. If it was entered the wrong way, swap the two."
-                  : "Length is the long axis, which hangs vertically."
+                  : draft.shape === "bezel"
+                    ? "The whole piece, frame and loop included. The recess below is what decides which stones fit."
+                    : "Length is the long axis, which hangs vertically."
               : "“Along strand” is the direction the string passes through. If the bead is drawn turned the wrong way, swap the two."}
         </p>
       </div>
+      {draft.shape === "bezel" && (
+        <div className="col-span-2 grid grid-cols-3 gap-2">
+          <label className="block text-xs text-gray-600">
+            Recess shape
+            <select
+              value={draft.recess_outline ?? ""}
+              onChange={(e) => onChange({ recess_outline: e.target.value as CabOutline | "" }, "recess")}
+              disabled={busy}
+              className={`${fieldClass} mt-1 bg-white`}
+            >
+              <option value="">Not recorded (oval)</option>
+              {CAB_OUTLINES.map((o) => (
+                <option key={o} value={o}>
+                  {CAB_OUTLINE_LABELS[o]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs text-gray-600">
+            Recess length (mm)
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              value={draft.recess_length_mm ?? ""}
+              onChange={(e) => onChange({ recess_length_mm: e.target.value }, "recess")}
+              disabled={busy}
+              className={`${fieldClass} mt-1`}
+            />
+          </label>
+          <label className="block text-xs text-gray-600">
+            Recess width (mm)
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              value={draft.recess_width_mm ?? ""}
+              onChange={(e) => onChange({ recess_width_mm: e.target.value }, "recess")}
+              disabled={busy}
+              className={`${fieldClass} mt-1`}
+            />
+          </label>
+          <p className="col-span-3 -mt-1 text-[11px] text-gray-500">
+            The recess is the stone it holds: a stone fits when it has this shape and is up to {FIT_SLACK_MM} mm
+            smaller on each side.
+          </p>
+        </div>
+      )}
       {draft.shape === "cabochon" && (
         <label className="block text-xs text-gray-600">
           Drill

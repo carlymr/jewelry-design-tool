@@ -7,8 +7,10 @@ import {
   type BeadVisual,
   type CabOutline,
   type ChainStyle,
+  normalizeBezel,
+  recessOf,
 } from "@/lib/bead-visual";
-import { alignedRecessMm } from "@/lib/bezel-fit";
+import { alignedOuterMm, alignedRecessMm } from "@/lib/bezel-fit";
 import type { FaceImage } from "@/lib/material-faces";
 
 // Renders a bead from its stored visual spec. `Bead` is an SVG <g> at the
@@ -309,58 +311,43 @@ function shapeElement(visual: BeadVisual, L: number, W: number, rand: () => numb
   }
 }
 
-/** Bezel wall thickness for a recess of L×W px. Clamped so the recess
- * always exists — a null here would fall back to the filled bead pipeline
- * and look like a cabochon. */
-const bezelRim = (L: number, W: number) =>
-  Math.min(Math.max(1, Math.min(L, W) * 0.12), Math.min(L, W) * 0.3);
-
-/** Wall thickness (px) of a bezel setting drawn at this scale. */
-function bezelRimPx(setting: BeadVisual, pxPerMm: number): number {
-  return bezelRim(setting.length_mm * pxPerMm, setting.width_mm * pxPerMm);
-}
-
-/** Box (px) a cabochon-in-bezel pendant occupies: the recess plus the wall
- * on every side, with the recess turned to line up with `stone`'s long
- * axis (a fit is judged long-to-long, so the bezel may have been recorded
- * the other way round). Local axes match `Bead`: L along the strand, W
- * across. */
+/** Box (px) a cabochon-in-bezel pendant occupies: the setting's outer
+ * size, turned so its recess lines up with `stone`'s long axis (a fit is
+ * judged long-to-long, so the bezel may have been recorded the other way
+ * round). Local axes match `Bead`: L along the strand, W across. */
 export function settingBoxPx(
   setting: BeadVisual,
   pxPerMm: number,
   stone: BeadVisual
 ): { L: number; W: number } {
-  const sw = bezelRimPx(setting, pxPerMm);
-  const recess = alignedRecessMm(setting, stone);
-  return { L: recess.length_mm * pxPerMm + 2 * sw, W: recess.width_mm * pxPerMm + 2 * sw };
+  const outer = alignedOuterMm(normalizeBezel(setting), stone);
+  return { L: outer.length_mm * pxPerMm, W: outer.width_mm * pxPerMm };
 }
 
-/** The bezel wall as a thick outer rim with a thin inner lip, filling a
- * boxL×boxW box with a wall `sw` thick. An empty setting is drawn inside
- * its recess box (so it reads as the frame a cab drops into); a setting
- * around a stone is drawn in a box `sw` larger on every side, so the recess
- * it frames is exactly the stone's size. */
+/** A bezel setting filling a boxL×boxW box: the piece in its outer outline
+ * as solid metal, with the recess (recessL×recessW, its own outline)
+ * centered in it as a darker well behind a thin lip. A set stone is drawn
+ * over the well. */
 function bezelFrame(
-  outline: CabOutline | null | undefined,
+  outerOutline: CabOutline | null | undefined,
+  recessOutline: CabOutline | null | undefined,
   boxL: number,
   boxW: number,
-  sw: number,
+  recessL: number,
+  recessW: number,
   paint: string,
   seed: string
 ) {
-  // The rim follows the recess outline, inset so the stroke stays in the box.
-  const d = outlinePath(outline, boxL - sw, boxW - sw, seededRandom(seed + "bezel"));
-  const lip = Math.max(0.05, 1 - (sw * 2.8) / Math.min(boxL, boxW));
+  const outer = outlinePath(outerOutline ?? recessOutline, boxL, boxW, seededRandom(seed + "bezel"));
+  const well = outlinePath(recessOutline, recessL, recessW, seededRandom(seed + "recess"));
+  const lip = Math.max(0.4, Math.min(recessL, recessW) * 0.04);
   return (
-    <g fill="none" stroke={paint} transform={`translate(${sw / 2}, ${sw / 2})`}>
-      {/* a faint fill in the well keeps it from reading as a jump ring */}
-      <path d={d} fill={paint} fillOpacity={0.18} strokeWidth={sw} strokeLinejoin="round" />
-      <path
-        d={d}
-        transform={`translate(${(boxL - sw) / 2}, ${(boxW - sw) / 2}) scale(${lip}) translate(${-(boxL - sw) / 2}, ${-(boxW - sw) / 2})`}
-        strokeWidth={Math.max(0.4, sw * 0.35)}
-        opacity={0.7}
-      />
+    <g>
+      <path d={outer} fill={paint} />
+      <g transform={`translate(${(boxL - recessL) / 2}, ${(boxW - recessW) / 2})`}>
+        <path d={well} fill="rgba(0,0,0,0.32)" />
+        <path d={well} fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth={lip} />
+      </g>
     </g>
   );
 }
@@ -594,9 +581,16 @@ function componentElement(
         </g>
       );
     }
-    case "bezel":
-      // Empty setting, drawn inside its own L×W box (the recess size).
-      return bezelFrame(visual.outline, L, W, bezelRim(L, W), paint, seed);
+    case "bezel": {
+      // Empty setting in its own L×W box (the whole piece), the recess
+      // turned to lie the same way as the piece.
+      const v = normalizeBezel(visual);
+      const recess = recessOf(v);
+      const scale = L / v.length_mm;
+      const along = recess.length_mm >= recess.width_mm === v.length_mm >= v.width_mm;
+      const [rl, rw] = along ? [recess.length_mm, recess.width_mm] : [recess.width_mm, recess.length_mm];
+      return bezelFrame(v.outline, recess.outline, L, W, rl * scale, rw * scale, paint, seed);
+    }
     case "bail": {
       // Pinch bail: a loop on top with two prongs pinching down to a point.
       const r = Math.max(0.8, Math.min(L * 0.42, W * 0.3));
@@ -791,15 +785,26 @@ export const Bead = memo(function Bead({ visual, pxPerMm, seed = "bead", setting
   const faceImage = visual.shape === "cabochon" ? face ?? null : null;
 
   if (setting && visual.shape === "cabochon" && setting.shape === "bezel") {
-    // Stone in its setting: the metal rim drawn around the recess, with the
-    // stone centered in it (a fitting recess is at most slightly larger).
-    const sw = bezelRimPx(setting, pxPerMm);
-    const box = settingBoxPx(setting, pxPerMm, visual);
+    // Stone in its setting: the piece drawn at its outer size, with the
+    // stone centered in the recess (a fitting recess is at most slightly
+    // larger than the stone).
+    const bezel = normalizeBezel(setting);
+    const box = settingBoxPx(bezel, pxPerMm, visual);
+    const recess = alignedRecessMm(bezel, visual);
     const metalId = `bs-${uid}`;
     return (
       <g>
         <defs>{finishGradient(metalId, setting)}</defs>
-        {bezelFrame(setting.outline, box.L, box.W, sw, `url(#${metalId})`, seed)}
+        {bezelFrame(
+          bezel.outline,
+          recessOf(bezel).outline,
+          box.L,
+          box.W,
+          recess.length_mm * pxPerMm,
+          recess.width_mm * pxPerMm,
+          `url(#${metalId})`,
+          seed
+        )}
         <g transform={`translate(${(box.L - L) / 2}, ${(box.W - W) / 2})`}>
           <Bead visual={visual} pxPerMm={pxPerMm} seed={seed} face={face} />
         </g>
