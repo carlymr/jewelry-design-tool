@@ -20,8 +20,8 @@ import { generateVisualForName } from "@/lib/visuals";
 import {
   formatSizeMm,
   stoneTurn,
-  hangs,
-  turnsOnString,
+  hangsBelow,
+  turns,
   type StoneTurn,
 } from "@/lib/bead-visual";
 import {
@@ -51,6 +51,21 @@ import type { Material, Order } from "@/lib/types";
 
 /** Where a material came from: order header, listing line, receipt link.
  * Rendered inside the detail modal and as the inventory table's inline peek. */
+
+/** The turn choices, worded for a piece hanging below the string and for one
+ * strung inline (a bead, or a stone drilled through). */
+const HANGING_TURNS: [StoneTurn, string][] = [
+  [0, "0° — length across the string"],
+  [90, "90° — length up and down (default)"],
+  [180, "180° — length across, flipped over"],
+  [270, "270° — length up and down, flipped over"],
+];
+const INLINE_TURNS: [StoneTurn, string][] = [
+  [0, "0° — length along the string, drilled through the length (default)"],
+  [90, "90° — drilled across the width"],
+  [180, "180° — length along the string, flipped end to end"],
+  [270, "270° — drilled across the width, flipped over"],
+];
 export function SourcePanel({
   material,
   order,
@@ -375,7 +390,7 @@ export default function MaterialDetailModal({
           const visual = await generateVisualForName(material.id, trimmed);
           if (visual) {
             // How the piece is turned is the owner's choice, not the model's guess.
-            base = { ...visual, turn: prior && hangs(prior) ? stoneTurn(prior) : null };
+            base = { ...visual, turn: prior && turns(prior) ? prior.turn ?? null : null };
             regenerated = true;
           }
         } catch (e) {
@@ -513,9 +528,13 @@ export default function MaterialDetailModal({
               onChange={setLookDraft}
               busy={busy}
               turnControl={
+                // Offered for the saved shape and attachment only: a change to
+                // either in the form isn't saved yet, and a change between
+                // hanging and inline resets the turn when it is.
                 material.visual &&
-                turnsOnString(material.visual) &&
-                draftHangs(look) && (
+                turns(material.visual) &&
+                look.shape === material.visual.shape &&
+                hangsBelow(material.visual) === draftHangs(look) && (
                   <label className="block text-xs text-gray-600">
                     Turned on the string
                     <select
@@ -535,10 +554,11 @@ export default function MaterialDetailModal({
                       disabled={busy}
                       className={`${fieldClass} mt-1 bg-white`}
                     >
-                      <option value={0}>0° — length across the string</option>
-                      <option value={90}>90° — length up and down (default)</option>
-                      <option value={180}>180° — length across, flipped over</option>
-                      <option value={270}>270° — length up and down, flipped over</option>
+                      {(hangsBelow(material.visual) ? HANGING_TURNS : INLINE_TURNS).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
                     </select>
                   </label>
                 )

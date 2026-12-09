@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { Bead } from "@/components/BeadSwatch";
-import type { BeadVisual } from "@/lib/bead-visual";
+import { inlineTurn, type BeadVisual } from "@/lib/bead-visual";
 import { curveGeometry, curvePath } from "@/lib/strand-layout";
 import { beadLengthMm, isPendant, pendantGeometry } from "@/lib/strand-spacing";
 
@@ -97,7 +97,7 @@ export default function StrandPreview({
 
         return (
           <g key={p.key} transform={`translate(${pt.x} ${pt.y}) rotate(${pt.tangentDeg})`}>
-            <g transform={`translate(${-v.length_mm / 2} ${-v.width_mm / 2})`}>
+            <g transform={`rotate(${inlineTurn(v)}) translate(${-v.length_mm / 2} ${-v.width_mm / 2})`}>
               <Bead visual={v} pxPerMm={1} seed={p.key} />
             </g>
           </g>

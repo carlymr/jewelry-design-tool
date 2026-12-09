@@ -83,7 +83,7 @@ export const ATTACHMENT_OPTIONS: Record<string, { value: DrillType; label: strin
     { value: "none", label: "Undrilled (needs a setting or bail)" },
     { value: "front-back", label: "Front-to-back near the top (pinch bail)" },
     { value: "top", label: "Side-drilled across the top (hangs from the wire)" },
-    { value: "center", label: "Drilled through the length (strings inline)" },
+    { value: "center", label: "Drilled through (strings inline; turn it if drilled across the width)" },
     { value: "both-ends", label: "Hole at each end (links inline, like a connector)" },
   ],
   bezel: [
@@ -96,7 +96,7 @@ export const ATTACHMENT_OPTIONS: Record<string, { value: DrillType; label: strin
     { value: "front-back", label: "Loop or hole at the top (hangs from a jump ring or bail)" },
     { value: "top", label: "Side-drilled across the top (hangs from the wire)" },
     { value: "both-ends", label: "Loop or hole at each end (links inline, like a connector)" },
-    { value: "center", label: "Drilled through the length (strings inline)" },
+    { value: "center", label: "Drilled through (strings inline; turn it if drilled across the width)" },
     { value: "none", label: "No loop or hole (needs a bail)" },
   ],
 };
@@ -303,7 +303,7 @@ export const BeadVisualSchema = z.object({
     .number()
     .nullable()
     .describe(
-      "Cabochons, bezel settings and pendants only (null for everything else). Degrees the piece is turned clockwise on the strand, in steps of 90: 0, 90, 180 or 270. Null means 90 (length up and down). Leave null; the owner sets it."
+      "Beads, cabochons, bezel settings and pendants (null for components). Degrees the piece is turned clockwise on the strand, in steps of 90: 0, 90, 180 or 270. Null means 90 (length up and down) for a piece that hangs, 0 (length along the string) for one that strings inline. Leave null; the owner sets it."
     ),
 });
 
@@ -311,20 +311,54 @@ export type BeadVisual = z.infer<typeof BeadVisualSchema>;
 
 export type StoneTurn = 0 | 90 | 180 | 270;
 
-/** Degrees a cabochon is turned clockwise on the strand. Unset means 90, the
- * stored length running up and down, as cabochons have always hung. */
-export function stoneTurn(visual: BeadVisual): StoneTurn {
-  if (typeof visual.turn !== "number") return 90;
+/** Degrees a hanging-shape piece is turned clockwise on the strand, from
+ * its drawing with the length running along the string. Unset means 90 for a
+ * piece that hangs (length up and down, as cabochons have always hung) and 0
+ * for one that strings inline (length along the string, drilled through the
+ * length). `hanging` overrides the attachment: a stone set in a bezel or put
+ * on a bail hangs whatever its drill. An inline piece turned 90° or 270° has
+ * its width along the string: drilled across the width, the point of a
+ * teardrop or leaf down or up. */
+export function stoneTurn(visual: BeadVisual, hanging?: boolean): StoneTurn {
+  if (typeof visual.turn !== "number") {
+    return (hanging ?? hangsBelow(visual)) ? 90 : 0;
+  }
   const quarters = Math.round(visual.turn / 90);
   return (((quarters % 4) + 4) % 4) * 90 as StoneTurn;
 }
 
-/** Whether a piece hangs on the string and so turns with `stoneTurn`. One
- * that links inline (drilled through, or a hole at each end) runs its length
- * along the string like a bead, so it is never turned. A stone set in a
- * bezel always hangs. */
-export function turnsOnString(visual: BeadVisual, setting?: unknown): boolean {
-  return hangs(visual) && (!!setting || pendantAttachment(visual) !== "inline");
+/** Shapes that can be turned on the string (`visual.turn`): the hanging
+ * shapes and every bead, so a teardrop, leaf or arrow can point any way and
+ * a bead drilled across its width shows that. Components keep their drawn
+ * orientation. */
+export const turns = (v: { shape: string } | null | undefined) =>
+  !!v && (hangs(v) || (BEAD_SHAPES as readonly string[]).includes(v.shape));
+
+/** Whether a hanging-shape piece hangs below the string (from a bail, the
+ * wire or a placeholder) rather than stringing inline. Beads never do. */
+export const hangsBelow = (v: BeadVisual) => hangs(v) && pendantAttachment(v) !== "inline";
+
+/** Diameter (mm) of each end loop of a bezel connector (a bezel with a loop
+ * at each end), 0 for anything else. The loops sit outside the frame, so the
+ * piece takes its length plus two loops on the string. */
+export function connectorLoopMm(v: BeadVisual | null | undefined): number {
+  if (!v || v.shape !== "bezel" || v.drill !== "both-ends") return 0;
+  return Math.min(3, Math.max(1.5, Math.min(v.length_mm, v.width_mm) * 0.15));
+}
+
+/** Whether a piece is drawn turned by `stoneTurn`: every turnable shape,
+ * whether it hangs below the string or strings inline. (`setting` is kept for
+ * callers that pass a bezel; a set stone hangs, which `stoneTurn` is told.) */
+export function turnsOnString(visual: BeadVisual, _setting?: unknown): boolean {
+  return turns(visual);
+}
+
+/** The turn of a piece that strings inline (a bead, or a stone or pendant
+ * drilled through or with a hole at each end), and 0 for anything else,
+ * including pieces that hang below the string. At 90° or 270° its width runs
+ * along the string. */
+export function inlineTurn(visual: BeadVisual | null | undefined): StoneTurn {
+  return visual && turns(visual) && !hangsBelow(visual) ? stoneTurn(visual, false) : 0;
 }
 
 /** Shapes drilled through their thin dimension — discs and chevrons that

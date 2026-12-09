@@ -8,8 +8,10 @@ import {
   fmtMm,
   DEFAULT_ATTACHMENT,
   hangs,
+  hangsBelow,
   hasOutline,
   normalizeBezel,
+  turns,
   recessOf,
   type BeadVisual,
   type CabOutline,
@@ -288,7 +290,7 @@ export function settleShape(v: BeadVisual): BeadVisual {
     ...v,
     drill: hangs(v) ? v.drill ?? null : null,
     outline: hasOutline(v) ? v.outline ?? null : null,
-    turn: hangs(v) ? v.turn ?? null : null,
+    turn: turns(v) ? v.turn ?? null : null,
     chain_style: v.shape === "chain" ? v.chain_style ?? null : null,
     recess_length_mm: bezel ? v.recess_length_mm ?? null : null,
     recess_width_mm: bezel ? v.recess_width_mm ?? null : null,
@@ -299,10 +301,20 @@ export function settleShape(v: BeadVisual): BeadVisual {
   return normalizeBezel(settled);
 }
 
+/** A turn means something different for a piece that hangs (90 is length up
+ * and down) and one that strings inline (90 is drilled across the width), so
+ * a change of attachment between the two drops a stored turn back to that
+ * attachment's default rather than reading it the other way. */
+function keepTurn(base: BeadVisual, next: BeadVisual): BeadVisual {
+  return turns(base) && turns(next) && hangsBelow(base) !== hangsBelow(next)
+    ? { ...next, turn: null }
+    : next;
+}
+
 /** `base` (colors, finish, pattern, turn) with everything in the draft
  * applied. Throws when the size isn't valid. */
 export function visualFromDraft(base: BeadVisual, d: VisualDraft): BeadVisual {
-  return settleShape({
+  return keepTurn(base, settleShape({
     ...base,
     shape: d.shape,
     ...parseDraftSize(d),
@@ -310,7 +322,7 @@ export function visualFromDraft(base: BeadVisual, d: VisualDraft): BeadVisual {
     outline: d.outline || null,
     chain_style: d.chain_style || null,
     ...parseDraftRecess(d),
-  });
+  }));
 }
 
 /** A field of the visual the owner can set by hand. */
@@ -326,7 +338,7 @@ export function applyDraftFields(
   fields: ReadonlySet<VisualField>,
   withSize = true
 ): BeadVisual {
-  return settleShape({
+  return keepTurn(base, settleShape({
     ...base,
     ...(fields.has("shape") ? { shape: d.shape } : {}),
     ...(fields.has("size") && withSize ? parseDraftSize(d) : {}),
@@ -334,5 +346,5 @@ export function applyDraftFields(
     ...(fields.has("outline") ? { outline: d.outline || null } : {}),
     ...(fields.has("style") ? { chain_style: d.chain_style || null } : {}),
     ...(fields.has("recess") ? parseDraftRecess(d) : {}),
-  });
+  }));
 }
