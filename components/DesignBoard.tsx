@@ -55,7 +55,8 @@ import {
   colorFamilyOf,
   formatSizeMm,
   sizeBucketOf,
-  DRILL_LABELS,
+  attachmentLabel,
+  hangs,
   type BeadVisual,
 } from "@/lib/bead-visual";
 import { curveGeometry, curvePath } from "@/lib/strand-layout";
@@ -751,11 +752,11 @@ export default function DesignBoard({
         const bail = bailOf(b);
         if (b.material_id === fromId) {
           // The setting survives only if the new stone still fits it (a
-          // stale one is dropped here too). A bail holds any cabochon, so it
-          // stays as long as the replacement is one.
+          // stale one is dropped here too). A bail holds any hanging piece,
+          // so it stays as long as the replacement is one.
           const next: DesignBead = { material_id: toId };
           if (setting?.visual && to && fits(to, setting.visual)) next.setting_id = setting.id;
-          else if (bail && to?.shape === "cabochon") next.bail_id = bail.id;
+          else if (bail && hangs(to)) next.bail_id = bail.id;
           return next;
         }
         if (bail?.id === fromId) {
@@ -785,6 +786,12 @@ export default function DesignBoard({
     selectedBead && materialById.get(selectedBead.material_id)?.visual?.shape === "cabochon"
       ? materialById.get(selectedBead.material_id) ?? null
       : null;
+  // Attach bail… applies to any one selected hanging piece: a cabochon, a
+  // pendant or a bezel setting.
+  const selectedHanging =
+    selectedBead && hangs(materialById.get(selectedBead.material_id)?.visual)
+      ? materialById.get(selectedBead.material_id) ?? null
+      : null;
   const settingChoices = useMemo(
     () =>
       selectedCab
@@ -810,7 +817,8 @@ export default function DesignBoard({
   const fitCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const m of placeable) {
-      if (pendantAttachment(m.visual) === "placeholder") {
+      // Only a stone can go into a bezel; a pendant with no loop needs a bail.
+      if (m.visual?.shape === "cabochon" && pendantAttachment(m.visual) === "placeholder") {
         counts.set(m.id, fittingBezels(m, materials).length);
       }
     }
@@ -867,7 +875,7 @@ export default function DesignBoard({
   // bails were added before they could be attached. Attaching it is offered
   // as one step, so it isn't left behind and counted twice.
   const neighbourBailIndex =
-    selectedCab && range && !selectedBail && !selectedIsSet
+    selectedHanging && range && !selectedBail && !selectedIsSet
       ? [range.start - 1, range.start + 1].find(
           (j) => beads[j] && materialById.get(beads[j].material_id)?.visual?.shape === "bail"
         )
@@ -1936,23 +1944,23 @@ export default function DesignBoard({
             <div className="relative" ref={bailPickerRef}>
               <button
                 onClick={() => (selectedBail ? setBail(null) : setBailPickerOpen((o) => !o))}
-                disabled={!selectedCab || selectedIsSet}
+                disabled={!selectedHanging || selectedIsSet}
                 aria-expanded={bailPickerOpen}
                 className="flex items-center px-3 py-1.5 bg-white border border-gray-300 rounded-md hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
                 title={
-                  !selectedCab
-                    ? "Select a single cabochon on the strand to hang it from a bail"
+                  !selectedHanging
+                    ? "Select a single cabochon, pendant or bezel setting on the strand to hang it from a bail"
                     : selectedIsSet
                       ? "This stone is set in a bezel, which has its own loop"
                       : selectedBail
-                        ? "Take this stone off its bail"
-                        : "Hang this stone from a bail in your inventory"
+                        ? "Take this piece off its bail"
+                        : "Hang this piece from a bail in your inventory"
                 }
               >
                 <Link2 className="w-4 h-4 mr-1" />
-                {selectedCab && selectedBail ? "Remove bail" : "Attach bail…"}
+                {selectedHanging && selectedBail ? "Remove bail" : "Attach bail…"}
               </button>
-              {bailPickerOpen && selectedCab && !selectedBail && (
+              {bailPickerOpen && selectedHanging && !selectedBail && (
                 <div
                   role="group"
                   aria-label="Bails in inventory"
@@ -2147,11 +2155,12 @@ export default function DesignBoard({
                   : realBail
                     ? `Hangs from ${p.bail?.name ?? "bail"}`
                   : visual.shape === "bezel"
-                    ? "Empty bezel setting — select a cabochon and use Set into… to combine them"
-                    : visual.drill
-                      ? DRILL_LABELS[visual.drill]
+                    ? `Empty bezel setting, ${attachmentLabel("bezel", visual.drill).toLowerCase()} — select a cabochon and use Set into… to combine them`
+                    : visual.drill || visual.shape !== "cabochon"
+                      ? attachmentLabel(visual.shape, visual.drill)
                       : "Drill type not recorded — set it in Inventory";
-                const fallbackName = visual.shape === "bezel" ? "Bezel setting" : "Cabochon";
+                const fallbackName =
+                  visual.shape === "bezel" ? "Bezel setting" : visual.shape === "pendant" ? "Pendant" : "Cabochon";
                 return (
                   <g
                     key={p.index}

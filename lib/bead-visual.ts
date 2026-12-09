@@ -59,20 +59,68 @@ export const COMPONENT_SHAPES = [
   "cabochon",
   "bezel",
   "bail",
+  "pendant",
 ] as const;
 
 export const VISUAL_SHAPES = [...BEAD_SHAPES, ...COMPONENT_SHAPES] as const;
 
-// How a cabochon is drilled — decides whether it needs hardware (bezel or
-// pinch bail) or strings straight onto the wire, and how it hangs.
-export const DRILL_TYPES = ["none", "front-back", "top", "center"] as const;
+// How a focal piece (cabochon, bezel setting, ready-made pendant) attaches:
+// stored as `drill`, since for stones it is where the hole is. It decides
+// whether the piece hangs (from a ring, a placeholder for missing hardware,
+// or straight from the wire) or links inline, and how much string it takes.
+export const DRILL_TYPES = ["none", "front-back", "top", "center", "both-ends"] as const;
 export type DrillType = (typeof DRILL_TYPES)[number];
-export const DRILL_LABELS: Record<DrillType, string> = {
-  none: "Undrilled (needs setting)",
-  "front-back": "Front-to-back near the top (pinch bail)",
-  top: "Side-drilled across the top (hangs from the wire)",
-  center: "Drilled through the length (strings inline)",
+
+/** Shapes that hang from the strand (or link into it) and so carry an
+ * attachment (`drill`) and a turn. */
+export const HANGING_SHAPES: ReadonlySet<string> = new Set(["cabochon", "bezel", "pendant"]);
+export const hangs = (v: { shape: string } | null | undefined) => !!v && HANGING_SHAPES.has(v.shape);
+
+/** The attachment choices each hanging shape offers, in menu order, with
+ * their wording for that shape. */
+export const ATTACHMENT_OPTIONS: Record<string, { value: DrillType; label: string }[]> = {
+  cabochon: [
+    { value: "none", label: "Undrilled (needs a setting or bail)" },
+    { value: "front-back", label: "Front-to-back near the top (pinch bail)" },
+    { value: "top", label: "Side-drilled across the top (hangs from the wire)" },
+    { value: "center", label: "Drilled through the length (strings inline)" },
+    { value: "both-ends", label: "Hole at each end (links inline, like a connector)" },
+  ],
+  bezel: [
+    { value: "top", label: "Loop at the top (hangs from the wire)" },
+    { value: "front-back", label: "Loop at the top (hangs from a jump ring)" },
+    { value: "both-ends", label: "Loop at each end (links inline, like a connector)" },
+    { value: "none", label: "No loop (needs a bail)" },
+  ],
+  pendant: [
+    { value: "front-back", label: "Loop or hole at the top (hangs from a jump ring or bail)" },
+    { value: "top", label: "Side-drilled across the top (hangs from the wire)" },
+    { value: "both-ends", label: "Loop or hole at each end (links inline, like a connector)" },
+    { value: "center", label: "Drilled through the length (strings inline)" },
+    { value: "none", label: "No loop or hole (needs a bail)" },
+  ],
 };
+
+/** What an unrecorded attachment means for each shape: a cabochon from a
+ * stone shop is undrilled unless something says otherwise, a bezel setting
+ * hangs from its own loop, and a charm or pendant comes with a loop. */
+export const DEFAULT_ATTACHMENT: Record<string, DrillType> = {
+  cabochon: "none",
+  bezel: "top",
+  pendant: "front-back",
+};
+
+/** The wording for a shape's attachment, as its menu shows it. */
+export function attachmentLabel(shape: string, drill: DrillType | null | undefined): string {
+  const options = ATTACHMENT_OPTIONS[shape] ?? ATTACHMENT_OPTIONS.cabochon;
+  const value = drill ?? DEFAULT_ATTACHMENT[shape] ?? "none";
+  return options.find((o) => o.value === value)?.label ?? options[0].label;
+}
+
+/** Cabochon wording, for surfaces that only ever show stones. */
+export const DRILL_LABELS: Record<DrillType, string> = Object.fromEntries(
+  ATTACHMENT_OPTIONS.cabochon.map((o) => [o.value, o.label])
+) as Record<DrillType, string>;
 
 // Face outline of a cabochon, the recess of a bezel setting, or the shape of
 // a connector. Round vs oval is decided by the dimensions, so 'oval' covers
@@ -144,24 +192,25 @@ export const CHAIN_STYLE_LABELS: Record<ChainStyle, string> = {
   "figure-eight": "Figure 8",
 };
 /** Shapes that carry an outline. */
-export const OUTLINED_SHAPES: ReadonlySet<string> = new Set(["cabochon", "bezel", "connector"]);
+export const OUTLINED_SHAPES: ReadonlySet<string> = new Set(["cabochon", "bezel", "connector", "pendant"]);
 export const hasOutline = (v: { shape: string } | null | undefined) =>
   !!v && OUTLINED_SHAPES.has(v.shape);
 
-/** How a pendant-style element attaches to the strand. Bezel settings hang
- * from their own loop; cabochons depend on their drill type — an unrecorded
- * drill counts as needing hardware, because stone-shop cabs are undrilled
- * unless something says otherwise, so "unknown" should look like "needs
- * attention" rather than like a confirmed pinch-bail hole. "inline" is a
- * center-drilled cab strung like a bead; null is anything else. */
+/** How a hanging-shape element attaches to the strand, from its `drill`
+ * (unset means DEFAULT_ATTACHMENT for its shape): "bail" hangs from a ring,
+ * "placeholder" from a dashed ring standing in for hardware it still needs
+ * (so an unrecorded cabochon drill looks like "needs attention", not like a
+ * confirmed hole), "wire" hangs with the wire through its top (a side drill,
+ * or a bezel's own loop), "inline" links into the strand like a bead (drilled
+ * through, or a hole or loop at each end). Null for anything else. */
 export type PendantAttachment = "bail" | "placeholder" | "wire" | "inline";
 export function pendantAttachment(
   v: BeadVisual | null | undefined
 ): PendantAttachment | null {
-  if (v?.shape === "bezel") return "wire";
-  if (v?.shape !== "cabochon") return null;
-  switch (v.drill) {
+  if (!v || !hangs(v)) return null;
+  switch (v.drill ?? DEFAULT_ATTACHMENT[v.shape]) {
     case "center":
+    case "both-ends":
       return "inline";
     case "top":
       return "wire";
@@ -176,7 +225,7 @@ export const BeadVisualSchema = z.object({
   shape: z
     .enum(VISUAL_SHAPES)
     .describe(
-      "Closest basic shape. Beads: use 'chip' or 'nugget' for irregular stones, 'octagon' for cornerless/faceted cubes, 'flower' for carved flower beads. Components: 'chain' for link chain, 'jump-ring' for plain rings, 'lobster-clasp' for lobster clasps, 'toggle-clasp' for toggle ring-and-bar clasps, 'hook-clasp' for S-hooks and hook-and-eye clasps, 'spring-ring-clasp' for spring ring clasps, 'connector' for links with a loop or hole at each end (spacer bars, flower and leaf connectors, open round or hexagon links; its outline says which), 'figure-eight' for infinity links and double-ring connectors, 'triangle' for triangle charms and open geometric connectors, 'cabochon' for flat-backed focal stones (drawn hanging as a pendant), 'bezel' for pendant blanks / bezel settings / cabochon bases (length_mm and width_mm are the whole piece; the recess the stone fits goes in recess_length_mm and recess_width_mm), 'bail' for pinch bails and pendant bails."
+      "Closest basic shape. Beads: use 'chip' or 'nugget' for irregular stones, 'octagon' for cornerless/faceted cubes, 'flower' for carved flower beads. Components: 'chain' for link chain, 'jump-ring' for plain rings, 'lobster-clasp' for lobster clasps, 'toggle-clasp' for toggle ring-and-bar clasps, 'hook-clasp' for S-hooks and hook-and-eye clasps, 'spring-ring-clasp' for spring ring clasps, 'connector' for links with a loop or hole at each end (spacer bars, flower and leaf connectors, open round or hexagon links; its outline says which), 'figure-eight' for infinity links and double-ring connectors, 'triangle' for triangle charms and open geometric connectors, 'cabochon' for flat-backed focal stones (drawn hanging as a pendant), 'pendant' for ready-made focal pieces that hang (metal charms, carved or drilled stone pendants; not loose cabochons), with outline for its shape, 'bezel' for pendant blanks / bezel settings / cabochon bases (length_mm and width_mm are the whole piece; the recess the stone fits goes in recess_length_mm and recess_width_mm), 'bail' for pinch bails and pendant bails."
     ),
   length_mm: z
     .number()
@@ -218,13 +267,13 @@ export const BeadVisualSchema = z.object({
     .enum(DRILL_TYPES)
     .nullable()
     .describe(
-      "Cabochons only (null for everything else). How the stone is drilled, which decides how it attaches: 'none' = undrilled, needs a bezel setting or glue-on bail; 'front-back' = hole through the face, hangs from a pinch bail; 'top' = side-drilled: a hole running side to side across the top edge, parallel to the face, so the wire passes straight through and the stone hangs below it; 'center' = drilled through the stone's length (or across its middle), so the wire passes through the body and it strings inline like a bead. Null when a cabochon is drilled but the receipt doesn't say how."
+      "Cabochons, bezel settings and pendants only (null for everything else). How the piece attaches: 'none' = no hole or loop, needs a bezel setting or glue-on bail; 'front-back' = a hole through the face or a loop at the top, hangs from a pinch bail or jump ring; 'top' = side-drilled: a hole running side to side across the top edge, parallel to the face, so the wire passes straight through and the piece hangs below it (for a bezel setting: its own loop at the top, which the wire passes through); 'center' = drilled through the length (or across the middle), so it strings inline like a bead; 'both-ends' = a hole or loop at each end, so it links inline like a connector. Null when not stated: a cabochon is then taken as undrilled, a bezel as hanging from its own loop, and a pendant or charm as having a loop at the top."
     ),
   outline: z
     .enum(CAB_OUTLINES)
     .nullable()
     .describe(
-      "Cabochons, bezel settings and connectors only (null for everything else). Face outline of the stone, of the recess a setting fits, or of a connector's body (null for a plain bar with end loops): 'oval' covers round and oval (the dimensions decide), 'rectangle' covers square/cushion/bar, 'teardrop' covers pear, 'marquise' for pointed-both-ends navettes, 'stalactite' for stalactite/agate slices (lumpy outline with concentric rings), 'trapiche' for trapiche slices (round-to-hexagonal with six radial spokes), 'freeform' for irregular cuts; 'octagon', 'heart', 'star', 'leaf', 'flower', 's-shape' and 'butterfly' mostly for metal connectors. Read it from a shape word in the name or the photo; null when unknown (drawn as oval)."
+      "Cabochons, bezel settings, connectors and pendants only (null for everything else). Face outline of the stone, the outer shape of a bezel setting, the shape of a pendant or charm, or of a connector's body (null for a plain bar with end loops): 'oval' covers round and oval (the dimensions decide), 'rectangle' covers square/cushion/bar, 'teardrop' covers pear, 'marquise' for pointed-both-ends navettes, 'stalactite' for stalactite/agate slices (lumpy outline with concentric rings), 'trapiche' for trapiche slices (round-to-hexagonal with six radial spokes), 'freeform' for irregular cuts; 'octagon', 'heart', 'star', 'leaf', 'flower', 's-shape' and 'butterfly' mostly for metal connectors and charms. Read it from a shape word in the name or the photo; null when unknown (drawn as oval)."
     ),
   recess_length_mm: z
     .number()
@@ -254,7 +303,7 @@ export const BeadVisualSchema = z.object({
     .number()
     .nullable()
     .describe(
-      "Cabochons only (null for everything else). Degrees the stone is turned clockwise on the strand, in steps of 90: 0, 90, 180 or 270. Null means 90 (length up and down). Leave null; the owner sets it."
+      "Cabochons, bezel settings and pendants only (null for everything else). Degrees the piece is turned clockwise on the strand, in steps of 90: 0, 90, 180 or 270. Null means 90 (length up and down). Leave null; the owner sets it."
     ),
 });
 
@@ -270,12 +319,12 @@ export function stoneTurn(visual: BeadVisual): StoneTurn {
   return (((quarters % 4) + 4) % 4) * 90 as StoneTurn;
 }
 
-/** Whether a cabochon hangs on the string and so turns with `stoneTurn`. A
- * center-drilled stone strings through its hole like a bead, and its length
- * runs along the string, so it is never turned. A stone set in a bezel always
- * hangs. */
+/** Whether a piece hangs on the string and so turns with `stoneTurn`. One
+ * that links inline (drilled through, or a hole at each end) runs its length
+ * along the string like a bead, so it is never turned. A stone set in a
+ * bezel always hangs. */
 export function turnsOnString(visual: BeadVisual, setting?: unknown): boolean {
-  return visual.shape === "cabochon" && (!!setting || pendantAttachment(visual) !== "inline");
+  return hangs(visual) && (!!setting || pendantAttachment(visual) !== "inline");
 }
 
 /** Shapes drilled through their thin dimension — discs and chevrons that

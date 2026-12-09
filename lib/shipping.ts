@@ -153,8 +153,8 @@ export type Heft = "light" | "medium" | "heavy";
  * piece. Compared by area, so a 30 × 22 stone counts and a 40 × 12 doesn't. */
 export const LARGE_CABOCHON_MM2 = 25 * 25;
 
-/** Heavy with a large cabochon, medium with only smaller ones, light for a
- * plain beaded strand. A cabochon with no recorded size counts as small. */
+/** Heavy with a large cabochon or pendant, medium with only smaller ones,
+ * light for a plain beaded strand. One with no recorded size counts as small. */
 export function pieceHeft(
   beads: DesignBead[],
   materialById: Map<string, { visual: BeadVisual | null }>
@@ -162,7 +162,7 @@ export function pieceHeft(
   let heft: Heft = "light";
   for (const bead of beads) {
     const visual = materialById.get(bead.material_id)?.visual;
-    if (visual?.shape !== "cabochon") continue;
+    if (visual?.shape !== "cabochon" && visual?.shape !== "pendant") continue;
     if ((visual.length_mm ?? 0) * (visual.width_mm ?? 0) >= LARGE_CABOCHON_MM2) return "heavy";
     heft = "medium";
   }

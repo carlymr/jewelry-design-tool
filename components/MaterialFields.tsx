@@ -7,8 +7,9 @@ import {
   CAB_OUTLINE_LABELS,
   CHAIN_STYLES,
   CHAIN_STYLE_LABELS,
-  DRILL_LABELS,
-  DRILL_TYPES,
+  ATTACHMENT_OPTIONS,
+  attachmentLabel,
+  hangs as isHangingShape,
   hasOutline,
   type CabOutline,
   type ChainStyle,
@@ -279,6 +280,7 @@ export function LotToggle({
 function sizeLabels(shape: VisualShape): { length: string; width: string } {
   switch (shape) {
     case "cabochon":
+    case "pendant":
       return { length: "Length (mm)", width: "Width (mm)" };
     case "bezel":
       return { length: "Overall length (mm)", width: "Overall width (mm)" };
@@ -350,7 +352,13 @@ export function VisualFields({
       </label>
       {outlined && folded !== "outline" ? (
         <label className="block text-xs text-gray-600">
-          {draft.shape === "bezel" ? "Outer shape" : draft.shape === "connector" ? "Outline" : "Face shape"}
+          {draft.shape === "bezel"
+            ? "Outer shape"
+            : draft.shape === "connector"
+              ? "Outline"
+              : draft.shape === "pendant"
+                ? "Shape"
+                : "Face shape"}
           <select
             value={draft.outline}
             onChange={(e) => onChange({ outline: e.target.value as CabOutline | "" }, "outline")}
@@ -438,9 +446,11 @@ export function VisualFields({
             ? "A placed chain element is always a 1-inch segment; only the link width is drawn."
             : outlined
               ? hangs
-                ? "Enter the stone's length (long side) and width. To change which way it hangs, use Turned on the string. Turning it doesn't change these numbers."
-                : draft.shape === "cabochon"
-                  ? "The length runs along the string through the hole. If it was entered the wrong way, swap the two."
+                ? draft.shape === "bezel"
+                  ? "The whole piece, frame and loop included. The recess below is what decides which stones fit. To change which way it hangs, use Turned on the string."
+                  : "Enter the length (long side) and width. To change which way it hangs, use Turned on the string. Turning it doesn't change these numbers."
+                : isHangingShape(draft)
+                  ? "The length runs along the string, through the hole or from loop to loop. If it was entered the wrong way, swap the two."
                   : draft.shape === "bezel"
                     ? "The whole piece, frame and loop included. The recess below is what decides which stones fit."
                     : "Length is the long axis, which hangs vertically."
@@ -495,19 +505,21 @@ export function VisualFields({
           </p>
         </div>
       )}
-      {draft.shape === "cabochon" && (
+      {isHangingShape(draft) && (
         <label className="block text-xs text-gray-600">
-          Drill
+          {draft.shape === "cabochon" ? "Drill" : "How it attaches"}
           <select
             value={draft.drill}
             onChange={(e) => onChange({ drill: e.target.value as DrillType | "" }, "drill")}
             disabled={busy}
             className={`${fieldClass} mt-1 bg-white`}
           >
-            <option value="">Not recorded</option>
-            {DRILL_TYPES.map((d) => (
-              <option key={d} value={d}>
-                {DRILL_LABELS[d]}
+            <option value="">
+              Not recorded ({attachmentLabel(draft.shape, null).replace(/ \(.*\)$/, "").toLowerCase()})
+            </option>
+            {(ATTACHMENT_OPTIONS[draft.shape] ?? []).map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
               </option>
             ))}
           </select>

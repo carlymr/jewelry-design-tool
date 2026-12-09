@@ -228,7 +228,10 @@ export function outlinePath(
 
 function shapeElement(visual: BeadVisual, L: number, W: number, rand: () => number) {
   switch (visual.shape) {
-    case "cabochon": {
+    case "cabochon":
+    case "pendant": {
+      // A ready-made pendant is drawn like a stone cut to its outline; its
+      // finish (metallic for a charm) does the rest.
       const d = outlinePath(visual.outline, L, W, rand);
       return { el: (props: ShapeProps) => <path d={d} {...props} /> };
     }
@@ -589,6 +592,24 @@ function componentElement(
       const scale = L / v.length_mm;
       const along = recess.length_mm >= recess.width_mm === v.length_mm >= v.width_mm;
       const [rl, rw] = along ? [recess.length_mm, recess.width_mm] : [recess.width_mm, recess.length_mm];
+      if (v.drill === "both-ends") {
+        // A bezel connector: the frame between a loop at each end, all
+        // inside the piece's length.
+        const r = Math.min(Math.max(1, W * 0.12), L * 0.08);
+        const sw = Math.max(0.6, r * 0.5);
+        const frameL = Math.max(1, L - r * 4);
+        const k = Math.min(1, frameL / L);
+        return (
+          <g>
+            {[r, L - r].map((cx) => (
+              <circle key={cx} cx={cx} cy={W / 2} r={Math.max(0.4, r - sw / 2)} fill="none" stroke={paint} strokeWidth={sw} />
+            ))}
+            <g transform={`translate(${r * 2}, 0)`}>
+              {bezelFrame(v.outline, recess.outline, frameL, W, rl * scale * k, rw * scale, paint, seed)}
+            </g>
+          </g>
+        );
+      }
       return bezelFrame(v.outline, recess.outline, L, W, rl * scale, rw * scale, paint, seed);
     }
     case "bail": {
@@ -879,7 +900,7 @@ export const Bead = memo(function Bead({ visual, pxPerMm, seed = "bead", setting
   // Slice signatures: stalactite slices grow in concentric rings around an
   // off-center core; trapiche slices carry six radial spokes from the center.
   const sliceInk = sec ?? shade(c, -0.4);
-  const outline = visual.shape === "cabochon" ? visual.outline : null;
+  const outline = visual.shape === "cabochon" || visual.shape === "pendant" ? visual.outline : null;
   const sliceOverlay =
     outline === "stalactite" ? (
       <g fill="none" stroke={sliceInk} strokeOpacity={0.55} strokeWidth={0.6}>

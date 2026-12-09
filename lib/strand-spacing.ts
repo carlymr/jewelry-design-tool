@@ -36,7 +36,7 @@ export function pendantGeometry(v: BeadVisual) {
   return { turn, bail, bailR, stoneTop, stoneL, drop: stoneTop + stoneL };
 }
 
-/** String taken up by a cabochon side-drilled across the top: the wire runs
+/** String taken up by a cabochon or pendant side-drilled across the top: the wire runs
  * through the stone, so its neighbours sit beside its top corners. That is
  * the stone's size across the drop, which depends on how it is turned (its
  * width at the default 90°, its length at 0° or 180°). The full width is an
@@ -44,7 +44,8 @@ export function pendantGeometry(v: BeadVisual) {
  * this can over-space it a little, but never lets neighbours overlap it.
  * Null for anything else. */
 export function sideDrilledAcrossMm(v: BeadVisual | null | undefined): number | null {
-  if (v?.shape !== "cabochon" || pendantAttachment(v) !== "wire") return null;
+  // A bezel's "wire" is its own loop, which takes no more than a ring would.
+  if ((v?.shape !== "cabochon" && v?.shape !== "pendant") || pendantAttachment(v) !== "wire") return null;
   const across = stoneTurn(v) % 180 !== 0 ? v.width_mm : v.length_mm;
   return across > 0 ? across : CABOCHON_ADVANCE_MM;
 }

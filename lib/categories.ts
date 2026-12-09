@@ -57,6 +57,7 @@ export function categoryForShape(shape: BeadVisual["shape"]): string {
       return "Connectors";
     case "chain":
       return "Chain";
+    case "pendant":
     case "triangle":
       return "Pendants & charms";
     default:

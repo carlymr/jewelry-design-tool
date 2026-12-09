@@ -6,6 +6,8 @@ import {
   CHAIN_STYLE_LABELS,
   COMPONENT_SHAPES,
   fmtMm,
+  DEFAULT_ATTACHMENT,
+  hangs,
   hasOutline,
   normalizeBezel,
   recessOf,
@@ -57,7 +59,14 @@ export const SHAPE_GROUPS: { label: string; shapes: { value: VisualShape; label:
     label: "Components",
     shapes: COMPONENT_SHAPES.map((s) => ({
       value: s,
-      label: s === "bezel" ? "Bezel setting" : s === "bail" ? "Bail" : label(s),
+      label:
+        s === "bezel"
+          ? "Bezel setting"
+          : s === "pendant"
+            ? "Pendant or charm"
+            : s === "figure-eight"
+              ? "Infinity / figure eight"
+              : label(s),
     })),
   },
 ];
@@ -111,6 +120,13 @@ const FOLDS: Record<
     options: CAB_OUTLINES.map((o) => ({ value: o, label: CAB_OUTLINE_LABELS[o] })),
     unset: { label: "Same shape as the recess", always: true },
   },
+  "Pendants & charms": {
+    shape: "pendant",
+    field: "outline",
+    label: "Pendant or charm shape",
+    options: CAB_OUTLINES.map((o) => ({ value: o, label: CAB_OUTLINE_LABELS[o] })),
+    unset: { label: "Shape not recorded (drawn oval)", always: false },
+  },
   Chain: {
     shape: "chain",
     field: "chain_style",
@@ -135,7 +151,7 @@ const COMPONENTS_BY_CATEGORY: Record<string, readonly VisualShape[]> = {
   Bails: ["bail"],
   Connectors: ["figure-eight", "triangle"],
   Chain: [],
-  "Pendants & charms": ["triangle", "cabochon"],
+  "Pendants & charms": [],
   Findings: ["jump-ring", "lobster-clasp", "toggle-clasp", "hook-clasp", "spring-ring-clasp", "figure-eight"],
 };
 
@@ -233,7 +249,11 @@ export function visualDraftOf(v: BeadVisual): VisualDraft {
 
 /** Whether a stone in this draft hangs and turns on the string, rather than
  * stringing through its hole (see turnsOnString in lib/bead-visual.ts). */
-export const draftHangs = (d: VisualDraft) => d.shape === "cabochon" && d.drill !== "center";
+export const draftHangs = (d: VisualDraft) => {
+  if (!hangs(d)) return false;
+  const attachment = d.drill || DEFAULT_ATTACHMENT[d.shape];
+  return attachment !== "center" && attachment !== "both-ends";
+};
 
 /** The typed size, or an error naming what's wrong. A chain's length is
  * fixed, whatever was typed. */
@@ -259,16 +279,16 @@ export function parseDraftRecess(
   return { recess_length_mm, recess_width_mm, recess_outline: d.recess_outline || null };
 }
 
-/** Make a visual's shape-dependent fields agree with its shape: drill only on
- * cabochons, outline only on outlined shapes, turn only on cabochons, link
+/** Make a visual's shape-dependent fields agree with its shape: drill and
+ * turn only on hanging shapes, outline only on outlined shapes, link
  * style only on chain, and a chain element one inch long. */
 export function settleShape(v: BeadVisual): BeadVisual {
   const bezel = v.shape === "bezel";
   const settled: BeadVisual = {
     ...v,
-    drill: v.shape === "cabochon" ? v.drill ?? null : null,
+    drill: hangs(v) ? v.drill ?? null : null,
     outline: hasOutline(v) ? v.outline ?? null : null,
-    turn: v.shape === "cabochon" ? v.turn ?? null : null,
+    turn: hangs(v) ? v.turn ?? null : null,
     chain_style: v.shape === "chain" ? v.chain_style ?? null : null,
     recess_length_mm: bezel ? v.recess_length_mm ?? null : null,
     recess_width_mm: bezel ? v.recess_width_mm ?? null : null,
