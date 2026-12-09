@@ -20,6 +20,7 @@ import { generateVisualForName } from "@/lib/visuals";
 import {
   formatSizeMm,
   stoneTurn,
+  hangs,
   turnsOnString,
   type StoneTurn,
 } from "@/lib/bead-visual";
@@ -373,8 +374,8 @@ export default function MaterialDetailModal({
         try {
           const visual = await generateVisualForName(material.id, trimmed);
           if (visual) {
-            // How the stone is turned is the owner's choice, not the model's guess.
-            base = { ...visual, turn: prior?.shape === "cabochon" ? stoneTurn(prior) : null };
+            // How the piece is turned is the owner's choice, not the model's guess.
+            base = { ...visual, turn: prior && hangs(prior) ? stoneTurn(prior) : null };
             regenerated = true;
           }
         } catch (e) {
@@ -508,6 +509,7 @@ export default function MaterialDetailModal({
           {look && !lot && (
             <VisualFields
               draft={look}
+              category={stock.category}
               onChange={setLookDraft}
               busy={busy}
               turnControl={

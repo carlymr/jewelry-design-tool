@@ -7,8 +7,10 @@ import { pendantAttachment, stoneTurn, type BeadVisual } from "./bead-visual";
 export const FALLBACK_BEAD_MM = 6;
 
 // A cabochon is worn as a pendant: it hangs below the string from a bail and
-// advances the strand by only the bail's width, not the stone's size. The
-// exception is a center-drilled stone, which strings inline like a bead.
+// advances the strand by only the bail's width, not the stone's size. Two
+// exceptions: a center-drilled stone strings inline like a bead, and a stone
+// side-drilled across the top has the wire through its own top edge, so it
+// takes up its full size across (see sideDrilledAcrossMm).
 export const CABOCHON_ADVANCE_MM = 6;
 export const CABOCHON_BAIL_MM = 4;
 
@@ -34,10 +36,25 @@ export function pendantGeometry(v: BeadVisual) {
   return { turn, bail, bailR, stoneTop, stoneL, drop: stoneTop + stoneL };
 }
 
+/** String taken up by a cabochon or pendant side-drilled across the top: the wire runs
+ * through the stone, so its neighbours sit beside its top corners. That is
+ * the stone's size across the drop, which depends on how it is turned (its
+ * width at the default 90°, its length at 0° or 180°). The full width is an
+ * approximation: a pointed or oval stone is narrower where the hole is, so
+ * this can over-space it a little, but never lets neighbours overlap it.
+ * Null for anything else. */
+export function sideDrilledAcrossMm(v: BeadVisual | null | undefined): number | null {
+  // A bezel's "wire" is its own loop, which takes no more than a ring would.
+  if ((v?.shape !== "cabochon" && v?.shape !== "pendant") || pendantAttachment(v) !== "wire") return null;
+  const across = stoneTurn(v) % 180 !== 0 ? v.width_mm : v.length_mm;
+  return across > 0 ? across : CABOCHON_ADVANCE_MM;
+}
+
 export const beadLengthMm = (m: { visual?: BeadVisual | null } | undefined) =>
-  isPendant(m?.visual)
+  sideDrilledAcrossMm(m?.visual) ??
+  (isPendant(m?.visual)
     ? CABOCHON_ADVANCE_MM
-    : m?.visual?.length_mm ?? FALLBACK_BEAD_MM;
+    : m?.visual?.length_mm ?? FALLBACK_BEAD_MM);
 export const beadWidthMm = (m: { visual?: BeadVisual | null } | undefined) =>
   isPendant(m?.visual)
     ? CABOCHON_ADVANCE_MM

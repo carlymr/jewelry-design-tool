@@ -1,10 +1,19 @@
 import {
   BEAD_SHAPES,
+  CAB_OUTLINES,
+  CAB_OUTLINE_LABELS,
+  CHAIN_STYLES,
+  CHAIN_STYLE_LABELS,
   COMPONENT_SHAPES,
   fmtMm,
+  DEFAULT_ATTACHMENT,
+  hangs,
   hasOutline,
+  normalizeBezel,
+  recessOf,
   type BeadVisual,
   type CabOutline,
+  type ChainStyle,
   type DrillType,
 } from "./bead-visual";
 
@@ -23,8 +32,16 @@ export interface VisualDraft {
   width_mm: string;
   /** Cabochons only; "" = not recorded. */
   drill: DrillType | "";
-  /** Cabochons and bezel settings; "" = not recorded (drawn as oval). */
+  /** Cabochons, bezel settings and connectors; "" = not recorded (drawn
+   * as oval, or as a plain bar for a connector). */
   outline: CabOutline | "";
+  /** Chain only; "" = not recorded (drawn as cable). */
+  chain_style: ChainStyle | "";
+  /** Bezel settings only: the recess (the stone it fits), as text. The
+   * size and outline above are then the whole piece. */
+  recess_length_mm?: string;
+  recess_width_mm?: string;
+  recess_outline?: CabOutline | "";
 }
 
 /** A placed chain element is always a 1-inch segment: stock counting by the
@@ -42,10 +59,172 @@ export const SHAPE_GROUPS: { label: string; shapes: { value: VisualShape; label:
     label: "Components",
     shapes: COMPONENT_SHAPES.map((s) => ({
       value: s,
-      label: s === "bezel" ? "Bezel setting" : s === "bail" ? "Bail" : label(s),
+      label:
+        s === "bezel"
+          ? "Bezel setting"
+          : s === "pendant"
+            ? "Pendant or charm"
+            : s === "figure-eight"
+              ? "Infinity / figure eight"
+              : label(s),
     })),
   },
 ];
+
+/** One entry of the Shape menu: what it sets when picked. */
+export interface ShapeOption {
+  value: string;
+  label: string;
+  patch: Partial<VisualDraft>;
+}
+type ShapeGroup = { label: string; shapes: ShapeOption[] };
+
+const plainOption = (s: { value: VisualShape; label: string }): ShapeOption => ({
+  ...s,
+  patch: s.value === "chain" ? { shape: s.value, length_mm: mmText(CHAIN_ELEMENT_MM) } : { shape: s.value },
+});
+
+/** Categories whose Shape menu also picks a second field of their main
+ * shape: a cabochon's face outline, a connector's outline, a chain's link
+ * style. That field then has no separate control. */
+const FOLDS: Record<
+  string,
+  {
+    shape: VisualShape;
+    field: "outline" | "chain_style";
+    label: string;
+    options: { value: string; label: string }[];
+    /** The entry for an unset field, and whether it's always offered (a
+     * plain bar connector is a real choice) or only while it's unset. */
+    unset: { label: string; always: boolean };
+  }
+> = {
+  Cabochons: {
+    shape: "cabochon",
+    field: "outline",
+    label: "Cabochon face shape",
+    options: CAB_OUTLINES.map((o) => ({ value: o, label: CAB_OUTLINE_LABELS[o] })),
+    unset: { label: "Not recorded (drawn oval)", always: false },
+  },
+  Connectors: {
+    shape: "connector",
+    field: "outline",
+    label: "Connector",
+    options: CAB_OUTLINES.map((o) => ({ value: o, label: CAB_OUTLINE_LABELS[o] })),
+    unset: { label: "Bar with end loops", always: true },
+  },
+  "Bezel settings": {
+    shape: "bezel",
+    field: "outline",
+    label: "Bezel setting (outer shape)",
+    options: CAB_OUTLINES.map((o) => ({ value: o, label: CAB_OUTLINE_LABELS[o] })),
+    unset: { label: "Same shape as the recess", always: true },
+  },
+  "Pendants & charms": {
+    shape: "pendant",
+    field: "outline",
+    label: "Pendant or charm shape",
+    options: CAB_OUTLINES.map((o) => ({ value: o, label: CAB_OUTLINE_LABELS[o] })),
+    unset: { label: "Shape not recorded (drawn oval)", always: false },
+  },
+  Chain: {
+    shape: "chain",
+    field: "chain_style",
+    label: "Chain style",
+    options: CHAIN_STYLES.map((c) => ({ value: c, label: CHAIN_STYLE_LABELS[c] })),
+    unset: { label: "Style not recorded (drawn as cable)", always: false },
+  },
+};
+
+/** The field the Shape menu picks for this category and shape, if any. */
+export function foldedField(
+  category: string | undefined,
+  shape: VisualShape
+): "outline" | "chain_style" | null {
+  const fold = category ? FOLDS[category] : undefined;
+  return fold && fold.shape === shape ? fold.field : null;
+}
+
+/** The component shapes each hardware category offers. */
+const COMPONENTS_BY_CATEGORY: Record<string, readonly VisualShape[]> = {
+  "Bezel settings": [],
+  Bails: ["bail"],
+  Connectors: ["figure-eight", "triangle"],
+  Chain: [],
+  "Pendants & charms": [],
+  Findings: ["jump-ring", "lobster-clasp", "toggle-clasp", "hook-clasp", "spring-ring-clasp", "figure-eight"],
+};
+
+/** How the "Current (not a … shape)" note names each category. */
+const CATEGORY_NOUN: Record<string, string> = {
+  Beads: "bead",
+  Cabochons: "cabochon",
+  "Bezel settings": "bezel setting",
+  Bails: "bail",
+  Connectors: "connector",
+  Chain: "chain",
+  "Pendants & charms": "pendant",
+  Findings: "finding",
+};
+
+/** The Shape menu for a material's category: a cabochon lists its face
+ * shapes, a connector its outlines and a chain its link styles (see FOLDS),
+ * a bead the bead shapes, each hardware category its own components. Any
+ * other category gets everything. A current shape outside that list stays
+ * offered on its own, so opening a misfiled row never changes it silently. */
+export function shapeMenu(category: string | undefined, draft: VisualDraft): ShapeGroup[] {
+  const [beads, components] = SHAPE_GROUPS;
+  if (!category || (category !== "Beads" && !FOLDS[category] && !COMPONENTS_BY_CATEGORY[category])) {
+    return SHAPE_GROUPS.map((g) => ({ label: g.label, shapes: g.shapes.map(plainOption) }));
+  }
+  const groups: ShapeGroup[] = [];
+  const fold = FOLDS[category];
+  if (fold) {
+    const isUnset = draft.shape === fold.shape && draft[fold.field] === "";
+    const base: Partial<VisualDraft> =
+      fold.shape === "chain" ? { shape: "chain", length_mm: mmText(CHAIN_ELEMENT_MM) } : { shape: fold.shape };
+    groups.push({
+      label: fold.label,
+      shapes: [
+        ...(fold.unset.always || isUnset
+          ? [{ value: `${fold.shape}:`, label: fold.unset.label, patch: { ...base, [fold.field]: "" } }]
+          : []),
+        ...fold.options.map((o) => ({
+          value: `${fold.shape}:${o.value}`,
+          label: o.label,
+          patch: { ...base, [fold.field]: o.value },
+        })),
+      ],
+    });
+  }
+  if (category === "Beads") groups.push({ label: beads.label, shapes: beads.shapes.map(plainOption) });
+  const allowed = COMPONENTS_BY_CATEGORY[category] ?? [];
+  if (allowed.length) {
+    groups.push({
+      label: fold ? "Other" : components.label,
+      shapes: components.shapes.filter((s) => allowed.includes(s.value)).map(plainOption),
+    });
+  }
+  // Crimps, crimp covers and spacers are findings drawn as bead shapes.
+  if (category === "Findings") groups.push({ label: beads.label, shapes: beads.shapes.map(plainOption) });
+
+  const current = shapeMenuValue(category, draft);
+  if (!groups.some((g) => g.shapes.some((s) => s.value === current))) {
+    const known = SHAPE_GROUPS.flatMap((g) => g.shapes).find((s) => s.value === draft.shape);
+    const noun = CATEGORY_NOUN[category] ?? category.toLowerCase();
+    groups.unshift({
+      label: `Current (not a ${noun} shape)`,
+      shapes: [plainOption(known ?? { value: draft.shape, label: draft.shape })],
+    });
+  }
+  return groups;
+}
+
+/** The Shape menu's selected value for a draft. */
+export function shapeMenuValue(category: string | undefined, draft: VisualDraft): string {
+  const field = foldedField(category, draft.shape);
+  return field ? `${draft.shape}:${draft[field]}` : draft.shape;
+}
 
 export function visualDraftOf(v: BeadVisual): VisualDraft {
   return {
@@ -54,12 +233,27 @@ export function visualDraftOf(v: BeadVisual): VisualDraft {
     width_mm: mmText(v.width_mm),
     drill: v.drill ?? "",
     outline: v.outline ?? "",
+    chain_style: v.chain_style ?? "",
+    ...(v.shape === "bezel"
+      ? (() => {
+          const r = recessOf(normalizeBezel(v));
+          return {
+            recess_length_mm: mmText(r.length_mm),
+            recess_width_mm: mmText(r.width_mm),
+            recess_outline: r.outline ?? "",
+          };
+        })()
+      : {}),
   };
 }
 
 /** Whether a stone in this draft hangs and turns on the string, rather than
  * stringing through its hole (see turnsOnString in lib/bead-visual.ts). */
-export const draftHangs = (d: VisualDraft) => d.shape === "cabochon" && d.drill !== "center";
+export const draftHangs = (d: VisualDraft) => {
+  if (!hangs(d)) return false;
+  const attachment = d.drill || DEFAULT_ATTACHMENT[d.shape];
+  return attachment !== "center" && attachment !== "both-ends";
+};
 
 /** The typed size, or an error naming what's wrong. A chain's length is
  * fixed, whatever was typed. */
@@ -72,17 +266,37 @@ export function parseDraftSize(d: VisualDraft): { length_mm: number; width_mm: n
   return { length_mm, width_mm };
 }
 
-/** Make a visual's shape-dependent fields agree with its shape: drill only on
- * cabochons, outline only on cabochons and bezels, turn only on cabochons,
- * and a chain element one inch long. */
+/** A bezel's typed recess, or an error; nothing for other shapes. */
+export function parseDraftRecess(
+  d: VisualDraft
+): Pick<BeadVisual, "recess_length_mm" | "recess_width_mm" | "recess_outline"> | Record<string, never> {
+  if (d.shape !== "bezel") return {};
+  const recess_length_mm = parseFloat(d.recess_length_mm ?? "");
+  const recess_width_mm = parseFloat(d.recess_width_mm ?? "");
+  if (!(recess_length_mm > 0) || !(recess_width_mm > 0)) {
+    throw new Error("Enter the recess size: the stone the setting fits, in millimeters");
+  }
+  return { recess_length_mm, recess_width_mm, recess_outline: d.recess_outline || null };
+}
+
+/** Make a visual's shape-dependent fields agree with its shape: drill and
+ * turn only on hanging shapes, outline only on outlined shapes, link
+ * style only on chain, and a chain element one inch long. */
 export function settleShape(v: BeadVisual): BeadVisual {
-  return {
+  const bezel = v.shape === "bezel";
+  const settled: BeadVisual = {
     ...v,
-    drill: v.shape === "cabochon" ? v.drill ?? null : null,
+    drill: hangs(v) ? v.drill ?? null : null,
     outline: hasOutline(v) ? v.outline ?? null : null,
-    turn: v.shape === "cabochon" ? v.turn ?? null : null,
+    turn: hangs(v) ? v.turn ?? null : null,
+    chain_style: v.shape === "chain" ? v.chain_style ?? null : null,
+    recess_length_mm: bezel ? v.recess_length_mm ?? null : null,
+    recess_width_mm: bezel ? v.recess_width_mm ?? null : null,
+    recess_outline: bezel ? v.recess_outline ?? null : null,
     ...(v.shape === "chain" ? { length_mm: CHAIN_ELEMENT_MM } : {}),
   };
+  // A bezel always has its recess and an outer size around it.
+  return normalizeBezel(settled);
 }
 
 /** `base` (colors, finish, pattern, turn) with everything in the draft
@@ -94,11 +308,13 @@ export function visualFromDraft(base: BeadVisual, d: VisualDraft): BeadVisual {
     ...parseDraftSize(d),
     drill: d.drill || null,
     outline: d.outline || null,
+    chain_style: d.chain_style || null,
+    ...parseDraftRecess(d),
   });
 }
 
 /** A field of the visual the owner can set by hand. */
-export type VisualField = "shape" | "size" | "drill" | "outline";
+export type VisualField = "shape" | "size" | "drill" | "outline" | "style" | "recess";
 
 /** `base` (generated or stored) with only the fields the owner set taken
  * from the draft: what they typed outranks the model's guess, what they
@@ -116,5 +332,7 @@ export function applyDraftFields(
     ...(fields.has("size") && withSize ? parseDraftSize(d) : {}),
     ...(fields.has("drill") ? { drill: d.drill || null } : {}),
     ...(fields.has("outline") ? { outline: d.outline || null } : {}),
+    ...(fields.has("style") ? { chain_style: d.chain_style || null } : {}),
+    ...(fields.has("recess") ? parseDraftRecess(d) : {}),
   });
 }

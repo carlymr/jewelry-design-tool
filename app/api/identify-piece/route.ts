@@ -65,7 +65,7 @@ VISUAL SPEC
 - Sizes: use the ruler, the pendant or a stated size. length_mm runs along the stringing hole; width_mm is the visible diameter across it.
 - A chain element is always one 1-inch segment: length_mm is 25.4.
 - Cabochons and bezels: set outline to the face shape (oval, rectangle, triangle, pentagon, hexagon, teardrop, marquise, stalactite, trapiche or freeform). Null for other shapes.
-- Components: use the component shapes ('chain', 'jump-ring', 'lobster-clasp', 'toggle-clasp', 'connector', 'figure-eight', 'triangle', 'cabochon', 'bezel', 'bail').
+- Components: use the component shapes ('chain', 'jump-ring', 'lobster-clasp', 'toggle-clasp', 'hook-clasp', 'spring-ring-clasp', 'connector', 'figure-eight', 'triangle', 'cabochon', 'bezel', 'bail', 'pendant' for a ready-made charm or pendant that isn't a loose stone).
 - Read color, finish, pattern and faceting from the photos, and prefer what you see over what the name implies.
 
 INVENTORY (owned, placeable; match against these)

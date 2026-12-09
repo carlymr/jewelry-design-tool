@@ -7,7 +7,7 @@ import { getSupabaseConfig } from "@/lib/supabase-config";
 import { authorizedUser, isOwnUpload } from "@/lib/api-token";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { NAMING_CONVENTION } from "@/lib/naming";
-import { normalizeCategory } from "@/lib/categories";
+import { CATEGORY_GUIDE, normalizeCategory } from "@/lib/categories";
 import { SIZE_BASES } from "@/lib/photo-analysis";
 
 export const maxDuration = 60;
@@ -46,7 +46,7 @@ const ResponseSchema = z.object({
     ),
   category: z
     .string()
-    .describe("One of: Beads, Cabochons, Findings, Wire, Stringing, Tools, Other."),
+    .describe(CATEGORY_GUIDE),
   visual: BeadVisualSchema,
   size_basis: z
     .enum(SIZE_BASES)
@@ -75,7 +75,7 @@ function promptFor(name: string | undefined, hint: string | undefined) {
 
 - The photo is the primary evidence: read the true colors, secondary color, finish (matte/glossy/metallic/pearl/transparent), pattern (solid/marbled/speckled/banded), faceting, and shape directly from it. Prefer what you see over what the name implies.
 - Dimensions: when the photo has a ruler, calipers, bead board or grid mat, measure against it — it outranks a size in the name, which is often the seller's nominal size. Otherwise use sizes stated in the name; otherwise estimate from context (fingers, a coin, strand curvature) or typical sizes for the item type. Say which in size_basis. length_mm runs along the stringing hole; width_mm is the visible diameter. For 'chain', length_mm is always 25.4 (one 1-inch segment).
-- Non-bead components use the component shapes: 'chain', 'jump-ring', 'lobster-clasp', 'toggle-clasp', 'connector' (bar with end loops), 'figure-eight' (infinity links), 'triangle' (triangle charms), 'cabochon' (flat-backed focal stones; length_mm is the long axis), 'bezel' (bezel settings / pendant blanks — length_mm/width_mm are the recess the stone fits), 'bail' (pinch bails — length_mm is the width along the strand).
+- Non-bead components use the component shapes: 'chain' (set chain_style from the links), 'jump-ring', 'lobster-clasp', 'toggle-clasp', 'hook-clasp' (S-hooks, hooks), 'spring-ring-clasp', 'connector' (a link with a loop or hole at each end; set outline to its shape, e.g. flower, leaf, hexagon, or null for a plain bar), 'figure-eight' (infinity links), 'triangle' (triangle charms), 'cabochon' (flat-backed focal stones; length_mm is the long axis), 'bezel' (bezel settings / pendant blanks — length_mm/width_mm are the whole piece, recess_length_mm/recess_width_mm/recess_outline the recess the stone fits), 'bail' (pinch bails — length_mm is the width along the strand), 'pendant' for ready-made charms and pendants (metal charms, carved or drilled stone pendants; set outline to their shape and drill to how they hang: a loop at the top is 'front-back').
 - For cabochons and bezel settings, set 'outline' to the face (or recess) shape you see: 'oval' (also round), 'rectangle' (also square/cushion), 'triangle', 'pentagon', 'hexagon', 'teardrop', 'marquise', 'stalactite' (lumpy slice with concentric rings), 'trapiche' (six radial spokes), or 'freeform'. Null for every other shape. For a cabochon, set 'drill' only if a hole is visible; otherwise null.
 - Count only pieces of this one material. If the photo shows several different materials, describe and count the one that is most prominent.
 - Name: identify the stone or metal as specifically as the photo allows; when unsure between two stones, choose the likelier one rather than naming both. Use the size you measured or judged.

@@ -7,7 +7,7 @@ import { NAMING_CONVENTION } from "@/lib/naming";
 import { getSupabaseConfig } from "@/lib/supabase-config";
 import { authorizedUser, isOwnUpload } from "@/lib/api-token";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { normalizeCategory } from "@/lib/categories";
+import { CATEGORY_GUIDE, normalizeCategory } from "@/lib/categories";
 
 // Long receipts can take a few minutes with adaptive thinking; keep this above
 // the SDK-side timeout so Vercel doesn't kill the function mid-generation and
@@ -49,7 +49,7 @@ const ExtractedItemSchema = z.object({
   category: z
     .string()
     .describe(
-      "Material category — one of: Beads, Cabochons, Findings, Wire, Stringing, Tools, Other. Chain, settings, bails, clasps, and charms are Findings."
+      `Material category. ${CATEGORY_GUIDE}`
     ),
   quantity_purchased: z
     .string()
@@ -150,8 +150,8 @@ PICK-YOUR-STONE CABOCHONS — one-of-a-kind stones sold through generic listings
 - Calibrated-stone listings (exact size chosen from a dropdown, Etsy quantity may exceed 1) use the chosen size in the name and the real Etsy quantity.
 
 PENDANT BLANKS, BEZEL SETTINGS, AND BAILS:
-- Bezel blanks / cabochon bases / pendant settings / mountings are Findings. Name them by finish + type + the RECESS size (the stone they fit), not the outer size: "Antique Silver Plated Brass Mountings 44x37 mm (27 mm blank)" → "Antique Silver Bezel Setting 27mm Round"; "Setting For 30mm Cab, 46x31mm overall" → "Platinum Bezel Setting 30mm Round". Keep the recess shape (Round, Oval, Teardrop, Hexagon…) when stated.
-- Bails (pinch bails, pendant bails, leaf/flower/branch bails) are Findings named finish + "Pinch Bail" + size/style: "Rhodium Sterling Silver Pinch Bail Small Branch".
+- Bezel blanks / cabochon bases / pendant settings / mountings are Bezel settings. Name them by finish + type + the RECESS size (the stone they fit), not the outer size: "Antique Silver Plated Brass Mountings 44x37 mm (27 mm blank)" → "Antique Silver Bezel Setting 27mm Round"; "Setting For 30mm Cab, 46x31mm overall" → "Platinum Bezel Setting 30mm Round". Keep the recess shape (Round, Oval, Teardrop, Hexagon…) when stated.
+- Bails (pinch bails, pendant bails, leaf/flower/branch bails) are Bails, named finish + "Pinch Bail" + size/style: "Rhodium Sterling Silver Pinch Bail Small Branch".
 - The Etsy quantity is almost always 1 for these; the real count is in the variation ("Select Pieces: 5 pcs", "Number of Settings: 5", "quantity: 10 pieces") or a leading number in the title ("10 Hexagonal Charms"). Use it for estimated_units.
 - A setting sold WITH a glass cabochon is still one item (the setting); mention the included stone in notes.
 
@@ -170,11 +170,11 @@ VISUALS:
 - For each item that can sit on a strand — beads, spacers, chains, clasps, jump rings, connectors, cabochons — fill in the visual spec. Product photos on the receipt are the best source for color, finish, and pattern — use them when present; otherwise infer from the material name (e.g. ocean jasper is typically mottled sea-green).
 - When splitting an assortment, give each variant its own visual (the "Silver" variants get silver coloring, the 4mm variants get 4mm dimensions, and so on).
 - length_mm is the dimension along the stringing hole (a 8x4mm rondelle advances the strand 4mm); width_mm is the visible diameter.
-- Non-bead components use the component shapes: 'chain' (length_mm always 25.4 — one element is a 1-inch segment), 'jump-ring', 'lobster-clasp', 'toggle-clasp', 'connector' (bar with end loops), 'figure-eight' (infinity links), 'triangle' (triangle charms), 'cabochon', 'bezel' (settings/blanks), 'bail' (pinch bails). Metal findings are almost always metallic finish.
+- Non-bead components use the component shapes: 'chain' (length_mm always 25.4 — one element is a 1-inch segment; chain_style from the listing's style word), 'jump-ring', 'lobster-clasp', 'toggle-clasp', 'hook-clasp' (S-hooks, hooks), 'spring-ring-clasp', 'connector' (a link with a loop at each end; outline from its shape word, null for a plain bar), 'figure-eight' (infinity links), 'triangle' (triangle charms), 'cabochon', 'bezel' (settings/blanks: recess_length_mm/recess_width_mm/recess_outline are the recess the stone fits; length_mm/width_mm the whole piece, from an overall size when the listing gives one, else the recess plus a 2–3 mm frame each side), 'bail' (pinch bails). Metal findings are almost always metallic finish, 'pendant' for ready-made charms and pendants (metal charms, carved or drilled stone pendants; set outline to their shape and drill to how they hang: a loop at the top is 'front-back').
 - Bezel settings: shape 'bezel', length_mm/width_mm = the recess dimensions. Bails: shape 'bail', length_mm = the bail's width along the strand, width_mm its height (a "small" pinch bail is roughly 5x8mm, "big" about 8x14mm). Both metallic, colored by the plating.
 - Cabochons: shape 'cabochon', length_mm = the stone's longer face dimension, width_mm = the shorter (thickness is not rendered). Color and pattern from the receipt photo of the specific stone whenever one is shown.
 - Cabochon/bezel outline: set 'outline' from the shape word in the listing or the photo — Oval/Round → 'oval', Rectangle/Square/Cushion/Bar → 'rectangle', Triangle → 'triangle', Pentagon → 'pentagon', Hexagon → 'hexagon', Teardrop/Pear → 'teardrop', Marquise/Navette → 'marquise', stalactite or agate slices → 'stalactite', trapiche slices → 'trapiche', Freeform/irregular → 'freeform'. For bezel settings it is the recess shape. Null when nothing states or shows it.
-- Cabochon drill: 'top' for "top drilled"/"top-drilled"; 'center' for "center drilled" or "drilled through"; 'front-back' when the listing or photo shows a hole through the face; 'none' for plain undrilled cabs (the default for stone-shop cabs). A personalization like "drill style A/C/D" means drilled in a shop-specific way — use null and mention it in notes rather than guessing.
+- Drill (cabochons, bezel settings and pendants): 'both-ends' for a hole or loop at each end ("connector", "double drilled", "two holes"); otherwise, for cabochons: 'top' for "top drilled"/"top-drilled"/"side drilled at the top"/"horizontally drilled across the top"; 'center' for "center drilled", "drilled through" or "lengthwise drilled"; 'front-back' when the listing or photo shows a hole through the face; 'none' for plain undrilled cabs (the default for stone-shop cabs). A personalization like "drill style A/C/D" means drilled in a shop-specific way — use null and mention it in notes rather than guessing.
 
 ESTIMATING UNITS:
 - For bead strands, estimate bead count from strand length and bead size (a 15" strand of 8mm beads is about 48 beads; a 16" strand of 6mm beads is about 67 beads).

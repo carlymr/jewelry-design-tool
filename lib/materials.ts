@@ -3,8 +3,14 @@ import { getUserId } from "./auth";
 import type { Material, MaterialSource, NewMaterial } from "./types";
 import type { GenericEntry } from "./generic-catalog";
 import { toCents } from "./lots";
-import type { BeadVisual, StoneTurn } from "./bead-visual";
+import { normalizeBezel, type BeadVisual, type StoneTurn } from "./bead-visual";
 import { deleteMaterialFaces, uploadMaterialFace } from "./material-faces";
+
+/** A row as the app reads it: a bezel saved before its recess had its own
+ * fields is read in the current form (normalizeBezel), so nothing else has
+ * to know about the old one. */
+export const readMaterial = <M extends { visual?: BeadVisual | null }>(m: M): M =>
+  m.visual?.shape === "bezel" ? { ...m, visual: normalizeBezel(m.visual) } : m;
 
 export async function listMaterials(): Promise<Material[]> {
   const { data, error } = await getSupabase()
@@ -12,7 +18,7 @@ export async function listMaterials(): Promise<Material[]> {
     .select("*")
     .order("name", { ascending: true });
   if (error) throw new Error(error.message);
-  return data ?? [];
+  return (data ?? []).map(readMaterial);
 }
 
 /** The fields every new material starts with. Callers set the name, category
@@ -33,7 +39,7 @@ export async function addMaterials(materials: NewMaterial[]): Promise<Material[]
     .insert(materials.map((m) => ({ ...m, user_id })))
     .select();
   if (error) throw new Error(error.message);
-  return data ?? [];
+  return (data ?? []).map(readMaterial);
 }
 
 export async function updateMaterial(
@@ -47,7 +53,7 @@ export async function updateMaterial(
     .select()
     .single();
   if (error) throw new Error(error.message);
-  return data;
+  return readMaterial(data);
 }
 
 export async function deleteMaterial(id: string): Promise<void> {
@@ -107,7 +113,7 @@ export async function getMaterial(id: string): Promise<Material | null> {
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  return data;
+  return data && readMaterial(data);
 }
 
 /** The rows specified out of a lot (GRA-36). */
@@ -118,7 +124,7 @@ export async function listLotItems(lotId: string): Promise<Material[]> {
     .eq("lot_id", lotId)
     .order("created_at", { ascending: true });
   if (error) throw new Error(error.message);
-  return data ?? [];
+  return (data ?? []).map(readMaterial);
 }
 
 /** What the owner found in a lot, as its own inventory row (GRA-36). */

@@ -6,8 +6,11 @@ import {
   turnsOnString,
   type BeadVisual,
   type CabOutline,
+  type ChainStyle,
+  normalizeBezel,
+  recessOf,
 } from "@/lib/bead-visual";
-import { alignedRecessMm } from "@/lib/bezel-fit";
+import { alignedOuterMm, alignedRecessMm } from "@/lib/bezel-fit";
 import type { FaceImage } from "@/lib/material-faces";
 
 // Renders a bead from its stored visual spec. `Bead` is an SVG <g> at the
@@ -95,6 +98,36 @@ function teardropPath(L: number, W: number): string {
   return `M 0 ${W / 2} Q ${L * 0.35} ${W * 0.04} ${L * 0.7} ${W / 2 - r} A ${r} ${r} 0 1 1 ${L * 0.7} ${W / 2 + r} Q ${L * 0.35} ${W * 0.96} 0 ${W / 2} Z`;
 }
 
+/** A path written in "hanging" unit coordinates, u across (0–1) and v down
+ * the long axis (0 at the end nearest the bail, 1 at the far end), mapped
+ * into the L×W box (x = v·L, y = u·W), so a pointed end lands toward x=L and
+ * hangs at the bottom once the piece is turned to hang. Only absolute M, C,
+ * L and Z commands, with coordinates in u v pairs. */
+function unitPath(d: string, L: number, W: number): string {
+  const out: string[] = [];
+  const tokens = d.trim().split(/[\s,]+/);
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (/^[A-Za-z]$/.test(t)) {
+      out.push(t);
+      continue;
+    }
+    const u = Number(t);
+    const v = Number(tokens[++i]);
+    out.push(`${v * L} ${u * W}`);
+  }
+  return out.join(" ");
+}
+
+/** Star with `n` points, the first aimed toward x=0. */
+function starPoints(n: number, L: number, W: number): [number, number][] {
+  return Array.from({ length: n * 2 }, (_, i) => {
+    const angle = Math.PI + (i / (n * 2)) * Math.PI * 2;
+    const r = i % 2 === 0 ? 0.5 : 0.22;
+    return [L / 2 + Math.cos(angle) * L * r, W / 2 + Math.sin(angle) * W * r];
+  });
+}
+
 /** Closed SVG path for a cabochon face (or bezel recess) outline filling the
  * L×W box. `rand` only matters for the irregular outlines. */
 export function outlinePath(
@@ -144,6 +177,49 @@ export function outlinePath(
       }
       return blobPath(fillBounds(points, L, W));
     }
+    case "octagon":
+      return poly(fillBounds(polygonPoints(8, L, W), L, W));
+    case "heart":
+      // Lobes toward the bail, point at the far end.
+      return unitPath(
+        "M .5 .25 C .5 .1 .35 0 .25 0 C .1 0 0 .12 0 .3 C 0 .55 .3 .75 .5 1 C .7 .75 1 .55 1 .3 C 1 .12 .9 0 .75 0 C .65 0 .5 .1 .5 .25 Z",
+        L,
+        W
+      );
+    case "star":
+      return poly(fillBounds(starPoints(5, L, W), L, W));
+    case "leaf":
+      // Rounded at the stem end, pointed at the tip.
+      return unitPath("M .5 0 C .92 .04 1 .45 .5 1 C 0 .45 .08 .04 .5 0 Z", L, W);
+    case "flower": {
+      // Five round petals: an outward arc between each pair of valleys.
+      const n = 5;
+      const inner = 0.24;
+      const petalR = 0.2;
+      const at = (i: number): [number, number] => {
+        const angle = Math.PI + ((i + 0.5) / n) * Math.PI * 2;
+        return [L / 2 + Math.cos(angle) * L * inner, W / 2 + Math.sin(angle) * W * inner];
+      };
+      let d = `M ${at(n - 1).join(" ")}`;
+      for (let i = 0; i < n; i++) {
+        d += ` A ${petalR * L} ${petalR * W} 0 1 1 ${at(i).join(" ")}`;
+      }
+      return d + " Z";
+    }
+    case "s-shape":
+      // A band curving one way, then the other.
+      return unitPath(
+        "M .6 0 C 0 0 0 .5 .5 .5 C 1 .5 1 1 .4 1 L .4 .84 C .82 .84 .82 .64 .5 .64 C -0 .64 0 .16 .6 .16 Z",
+        L,
+        W
+      );
+    case "butterfly":
+      // Wings to either side of a body running down the long axis.
+      return unitPath(
+        "M .5 .12 C .3 0 0 .02 .04 .3 C .07 .45 .3 .5 .44 .5 C .25 .55 .04 .68 .14 .88 C .24 1 .44 .92 .5 .72 C .56 .92 .76 1 .86 .88 C .96 .68 .75 .55 .56 .5 C .7 .5 .93 .45 .96 .3 C 1 .02 .7 0 .5 .12 Z",
+        L,
+        W
+      );
     // oval, round, unknown
     default:
       return `M 0 ${W / 2} A ${L / 2} ${W / 2} 0 1 1 ${L} ${W / 2} A ${L / 2} ${W / 2} 0 1 1 0 ${W / 2} Z`;
@@ -152,7 +228,10 @@ export function outlinePath(
 
 function shapeElement(visual: BeadVisual, L: number, W: number, rand: () => number) {
   switch (visual.shape) {
-    case "cabochon": {
+    case "cabochon":
+    case "pendant": {
+      // A ready-made pendant is drawn like a stone cut to its outline; its
+      // finish (metallic for a charm) does the rest.
       const d = outlinePath(visual.outline, L, W, rand);
       return { el: (props: ShapeProps) => <path d={d} {...props} /> };
     }
@@ -235,58 +314,43 @@ function shapeElement(visual: BeadVisual, L: number, W: number, rand: () => numb
   }
 }
 
-/** Bezel wall thickness for a recess of L×W px. Clamped so the recess
- * always exists — a null here would fall back to the filled bead pipeline
- * and look like a cabochon. */
-const bezelRim = (L: number, W: number) =>
-  Math.min(Math.max(1, Math.min(L, W) * 0.12), Math.min(L, W) * 0.3);
-
-/** Wall thickness (px) of a bezel setting drawn at this scale. */
-function bezelRimPx(setting: BeadVisual, pxPerMm: number): number {
-  return bezelRim(setting.length_mm * pxPerMm, setting.width_mm * pxPerMm);
-}
-
-/** Box (px) a cabochon-in-bezel pendant occupies: the recess plus the wall
- * on every side, with the recess turned to line up with `stone`'s long
- * axis (a fit is judged long-to-long, so the bezel may have been recorded
- * the other way round). Local axes match `Bead`: L along the strand, W
- * across. */
+/** Box (px) a cabochon-in-bezel pendant occupies: the setting's outer
+ * size, turned so its recess lines up with `stone`'s long axis (a fit is
+ * judged long-to-long, so the bezel may have been recorded the other way
+ * round). Local axes match `Bead`: L along the strand, W across. */
 export function settingBoxPx(
   setting: BeadVisual,
   pxPerMm: number,
   stone: BeadVisual
 ): { L: number; W: number } {
-  const sw = bezelRimPx(setting, pxPerMm);
-  const recess = alignedRecessMm(setting, stone);
-  return { L: recess.length_mm * pxPerMm + 2 * sw, W: recess.width_mm * pxPerMm + 2 * sw };
+  const outer = alignedOuterMm(normalizeBezel(setting), stone);
+  return { L: outer.length_mm * pxPerMm, W: outer.width_mm * pxPerMm };
 }
 
-/** The bezel wall as a thick outer rim with a thin inner lip, filling a
- * boxL×boxW box with a wall `sw` thick. An empty setting is drawn inside
- * its recess box (so it reads as the frame a cab drops into); a setting
- * around a stone is drawn in a box `sw` larger on every side, so the recess
- * it frames is exactly the stone's size. */
+/** A bezel setting filling a boxL×boxW box: the piece in its outer outline
+ * as solid metal, with the recess (recessL×recessW, its own outline)
+ * centered in it as a darker well behind a thin lip. A set stone is drawn
+ * over the well. */
 function bezelFrame(
-  outline: CabOutline | null | undefined,
+  outerOutline: CabOutline | null | undefined,
+  recessOutline: CabOutline | null | undefined,
   boxL: number,
   boxW: number,
-  sw: number,
+  recessL: number,
+  recessW: number,
   paint: string,
   seed: string
 ) {
-  // The rim follows the recess outline, inset so the stroke stays in the box.
-  const d = outlinePath(outline, boxL - sw, boxW - sw, seededRandom(seed + "bezel"));
-  const lip = Math.max(0.05, 1 - (sw * 2.8) / Math.min(boxL, boxW));
+  const outer = outlinePath(outerOutline ?? recessOutline, boxL, boxW, seededRandom(seed + "bezel"));
+  const well = outlinePath(recessOutline, recessL, recessW, seededRandom(seed + "recess"));
+  const lip = Math.max(0.4, Math.min(recessL, recessW) * 0.04);
   return (
-    <g fill="none" stroke={paint} transform={`translate(${sw / 2}, ${sw / 2})`}>
-      {/* a faint fill in the well keeps it from reading as a jump ring */}
-      <path d={d} fill={paint} fillOpacity={0.18} strokeWidth={sw} strokeLinejoin="round" />
-      <path
-        d={d}
-        transform={`translate(${(boxL - sw) / 2}, ${(boxW - sw) / 2}) scale(${lip}) translate(${-(boxL - sw) / 2}, ${-(boxW - sw) / 2})`}
-        strokeWidth={Math.max(0.4, sw * 0.35)}
-        opacity={0.7}
-      />
+    <g>
+      <path d={outer} fill={paint} />
+      <g transform={`translate(${(boxL - recessL) / 2}, ${(boxW - recessW) / 2})`}>
+        <path d={well} fill="rgba(0,0,0,0.32)" />
+        <path d={well} fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth={lip} />
+      </g>
     </g>
   );
 }
@@ -298,6 +362,106 @@ function bezelFrame(
  * pipeline: a flat-backed stone reads like a large domed bead cut to its
  * face outline (`outlinePath`).
  * Bezels and bails are open metal like the rest and draw here. */
+/** Chain drawn in its link style, filling the L×W box. Null for cable, which
+ * componentElement draws itself. */
+function chainElement(style: ChainStyle, L: number, W: number, paint: string): React.ReactNode | null {
+  const sw = Math.max(0.6, W * 0.14);
+  switch (style) {
+    case "snake": {
+      // A smooth tube with fine diagonal scales.
+      const n = Math.max(2, Math.round(L / (W * 0.5)));
+      return (
+        <g>
+          <rect x={0} y={W * 0.2} width={L} height={W * 0.6} rx={W * 0.3} fill={paint} />
+          {Array.from({ length: n }, (_, i) => (
+            <line
+              key={i}
+              x1={(i * L) / n}
+              y1={W * 0.22}
+              x2={(i * L) / n + W * 0.3}
+              y2={W * 0.78}
+              stroke="rgba(0,0,0,0.25)"
+              strokeWidth={Math.max(0.3, W * 0.04)}
+            />
+          ))}
+        </g>
+      );
+    }
+    case "rope": {
+      // Twisted strands: slanted links side by side.
+      const step = W * 0.45;
+      const n = Math.max(2, Math.round(L / step));
+      return (
+        <g fill="none" stroke={paint} strokeWidth={sw * 1.8} strokeLinecap="round">
+          {Array.from({ length: n }, (_, i) => (
+            <path
+              key={i}
+              d={`M ${i * (L / n)} ${W * 0.85} Q ${i * (L / n) + step * 0.2} ${W * 0.15} ${i * (L / n) + step * 1.1} ${W * 0.15}`}
+            />
+          ))}
+        </g>
+      );
+    }
+    case "ball": {
+      // Beads on a fine wire.
+      const d = W * 0.7;
+      const n = Math.max(2, Math.floor(L / (d * 1.35)));
+      const stride = L / n;
+      return (
+        <g>
+          <line x1={0} y1={W / 2} x2={L} y2={W / 2} stroke={paint} strokeWidth={Math.max(0.3, W * 0.08)} />
+          {Array.from({ length: n }, (_, i) => (
+            <circle key={i} cx={stride * (i + 0.5)} cy={W / 2} r={d / 2} fill={paint} />
+          ))}
+        </g>
+      );
+    }
+    case "cable":
+      return null;
+    default: {
+      // Linked shapes: curb (flattened, tilted), rolo (round), box (square),
+      // figure-eight (paired loops) and figaro (three short, one long).
+      const unit = style === "rolo" ? W : style === "box" ? W * 0.9 : W * 1.3;
+      const pattern = style === "figaro" ? [1, 1, 1, 2.4] : [1];
+      const links: { x: number; len: number }[] = [];
+      for (let x = 0, i = 0; x < L - unit * 0.3; i++) {
+        const len = Math.min(unit * pattern[i % pattern.length], L - x);
+        links.push({ x, len });
+        x += len * 0.82;
+      }
+      return (
+        <g fill="none" stroke={paint} strokeWidth={sw}>
+          {links.map(({ x, len }, i) => {
+            const cx = x + len / 2;
+            if (style === "box") {
+              return <rect key={i} x={x + sw / 2} y={W * 0.12} width={len - sw} height={W * 0.76} rx={sw * 0.3} />;
+            }
+            if (style === "figure-eight") {
+              return (
+                <g key={i}>
+                  <ellipse cx={x + len * 0.27} cy={W / 2} rx={len * 0.24} ry={W * 0.32} />
+                  <ellipse cx={x + len * 0.73} cy={W / 2} rx={len * 0.24} ry={W * 0.32} />
+                </g>
+              );
+            }
+            const ry = style === "rolo" ? W / 2 - sw / 2 : W * 0.36;
+            return (
+              <ellipse
+                key={i}
+                cx={cx}
+                cy={W / 2}
+                rx={Math.max(0.4, len / 2 - sw / 2)}
+                ry={Math.max(0.4, ry)}
+                transform={style === "curb" ? `rotate(${i % 2 ? 18 : -18} ${cx} ${W / 2})` : undefined}
+              />
+            );
+          })}
+        </g>
+      );
+    }
+  }
+}
+
 function componentElement(
   visual: BeadVisual,
   L: number,
@@ -307,7 +471,9 @@ function componentElement(
 ): React.ReactNode | null {
   switch (visual.shape) {
     case "chain": {
-      // Alternating wide/narrow oval links to suggest interlocking.
+      const styled = chainElement(visual.chain_style ?? "cable", L, W, paint);
+      if (styled) return styled;
+      // Cable: alternating wide/narrow oval links to suggest interlocking.
       const linkL = Math.min(W * 1.5, Math.max(4, L / 4));
       const n = Math.max(2, Math.round(L / (linkL * 0.72)));
       const stride = n > 1 ? (L - linkL) / (n - 1) : 0;
@@ -418,9 +584,34 @@ function componentElement(
         </g>
       );
     }
-    case "bezel":
-      // Empty setting, drawn inside its own L×W box (the recess size).
-      return bezelFrame(visual.outline, L, W, bezelRim(L, W), paint, seed);
+    case "bezel": {
+      // Empty setting in its own L×W box (the whole piece), the recess
+      // turned to lie the same way as the piece.
+      const v = normalizeBezel(visual);
+      const recess = recessOf(v);
+      const scale = L / v.length_mm;
+      const along = recess.length_mm >= recess.width_mm === v.length_mm >= v.width_mm;
+      const [rl, rw] = along ? [recess.length_mm, recess.width_mm] : [recess.width_mm, recess.length_mm];
+      if (v.drill === "both-ends") {
+        // A bezel connector: the frame between a loop at each end, all
+        // inside the piece's length.
+        const r = Math.min(Math.max(1, W * 0.12), L * 0.08);
+        const sw = Math.max(0.6, r * 0.5);
+        const frameL = Math.max(1, L - r * 4);
+        const k = Math.min(1, frameL / L);
+        return (
+          <g>
+            {[r, L - r].map((cx) => (
+              <circle key={cx} cx={cx} cy={W / 2} r={Math.max(0.4, r - sw / 2)} fill="none" stroke={paint} strokeWidth={sw} />
+            ))}
+            <g transform={`translate(${r * 2}, 0)`}>
+              {bezelFrame(v.outline, recess.outline, frameL, W, rl * scale * k, rw * scale, paint, seed)}
+            </g>
+          </g>
+        );
+      }
+      return bezelFrame(v.outline, recess.outline, L, W, rl * scale, rw * scale, paint, seed);
+    }
     case "bail": {
       // Pinch bail: a loop on top with two prongs pinching down to a point.
       const r = Math.max(0.8, Math.min(L * 0.42, W * 0.3));
@@ -431,6 +622,44 @@ function componentElement(
           <path
             d={`M ${L / 2 - r * 0.9} ${r * 2} Q ${L * 0.15} ${W * 0.7} ${L / 2} ${W - sw}
                 Q ${L * 0.85} ${W * 0.7} ${L / 2 + r * 0.9} ${r * 2}`}
+          />
+        </g>
+      );
+    }
+    case "hook-clasp": {
+      // A ring, then a wire bent back into a hook (S-hooks, hook-and-eye).
+      const sw = Math.max(0.8, W * 0.16);
+      const r = Math.min(W * 0.28, L * 0.14);
+      return (
+        <g fill="none" stroke={paint} strokeWidth={sw} strokeLinecap="round">
+          <circle cx={r + sw / 2} cy={W / 2} r={r} />
+          <path
+            d={`M ${r * 2 + sw / 2} ${W / 2} H ${L * 0.62}
+                C ${L - sw} ${W / 2} ${L - sw} ${sw / 2} ${L * 0.72} ${sw / 2}
+                C ${L * 0.58} ${sw / 2} ${L * 0.55} ${W * 0.22} ${L * 0.6} ${W * 0.3}`}
+          />
+        </g>
+      );
+    }
+    case "spring-ring-clasp": {
+      // A small ring, then the spring ring with its pull tab.
+      const R = Math.min(W / 2, L * 0.36);
+      const sw = Math.max(0.8, R * 0.3);
+      const r = Math.min(R * 0.45, L * 0.12);
+      const cx = L - R;
+      return (
+        <g fill="none" stroke={paint} strokeWidth={sw}>
+          <circle cx={r + sw / 2} cy={W / 2} r={Math.max(0.4, r)} />
+          <line x1={r * 2 + sw / 2} y1={W / 2} x2={cx - R + sw / 2} y2={W / 2} />
+          <circle cx={cx} cy={W / 2} r={Math.max(0.4, R - sw / 2)} />
+          <rect
+            x={cx - R * 0.25}
+            y={W / 2 - R - sw * 0.6}
+            width={R * 0.5}
+            height={sw * 1.2}
+            rx={sw * 0.4}
+            fill={paint}
+            stroke="none"
           />
         </g>
       );
@@ -450,6 +679,37 @@ function componentElement(
       );
     }
     case "connector": {
+      if (visual.outline) {
+        // A shaped link: its outline as open metal, with a loop at each end.
+        const r = Math.min(Math.max(1.2, W * 0.14), L * 0.1);
+        const sw = Math.max(0.7, Math.min(L, W) * 0.07);
+        const bodyL = Math.max(1, L - r * 4);
+        const d = outlinePath(visual.outline, bodyL, W - sw, seededRandom(seed + "connector"));
+        return (
+          <g>
+            {[r, L - r].map((cx) => (
+              <circle
+                key={cx}
+                cx={cx}
+                cy={W / 2}
+                r={Math.max(0.4, r - sw / 2)}
+                fill="none"
+                stroke={paint}
+                strokeWidth={sw}
+              />
+            ))}
+            <path
+              d={d}
+              transform={`translate(${r * 2}, ${sw / 2})`}
+              fill={paint}
+              fillOpacity={0.35}
+              stroke={paint}
+              strokeWidth={sw}
+              strokeLinejoin="round"
+            />
+          </g>
+        );
+      }
       // A bar with a loop at each end (spacer bars, chandelier links).
       // Capped at L/4 so the loops stay inside the element's footprint.
       const r = Math.min(Math.max(1.5, Math.min(L * 0.12, W * 0.4)), L / 4);
@@ -546,15 +806,26 @@ export const Bead = memo(function Bead({ visual, pxPerMm, seed = "bead", setting
   const faceImage = visual.shape === "cabochon" ? face ?? null : null;
 
   if (setting && visual.shape === "cabochon" && setting.shape === "bezel") {
-    // Stone in its setting: the metal rim drawn around the recess, with the
-    // stone centered in it (a fitting recess is at most slightly larger).
-    const sw = bezelRimPx(setting, pxPerMm);
-    const box = settingBoxPx(setting, pxPerMm, visual);
+    // Stone in its setting: the piece drawn at its outer size, with the
+    // stone centered in the recess (a fitting recess is at most slightly
+    // larger than the stone).
+    const bezel = normalizeBezel(setting);
+    const box = settingBoxPx(bezel, pxPerMm, visual);
+    const recess = alignedRecessMm(bezel, visual);
     const metalId = `bs-${uid}`;
     return (
       <g>
         <defs>{finishGradient(metalId, setting)}</defs>
-        {bezelFrame(setting.outline, box.L, box.W, sw, `url(#${metalId})`, seed)}
+        {bezelFrame(
+          bezel.outline,
+          recessOf(bezel).outline,
+          box.L,
+          box.W,
+          recess.length_mm * pxPerMm,
+          recess.width_mm * pxPerMm,
+          `url(#${metalId})`,
+          seed
+        )}
         <g transform={`translate(${(box.L - L) / 2}, ${(box.W - W) / 2})`}>
           <Bead visual={visual} pxPerMm={pxPerMm} seed={seed} face={face} />
         </g>
@@ -629,7 +900,7 @@ export const Bead = memo(function Bead({ visual, pxPerMm, seed = "bead", setting
   // Slice signatures: stalactite slices grow in concentric rings around an
   // off-center core; trapiche slices carry six radial spokes from the center.
   const sliceInk = sec ?? shade(c, -0.4);
-  const outline = visual.shape === "cabochon" ? visual.outline : null;
+  const outline = visual.shape === "cabochon" || visual.shape === "pendant" ? visual.outline : null;
   const sliceOverlay =
     outline === "stalactite" ? (
       <g fill="none" stroke={sliceInk} strokeOpacity={0.55} strokeWidth={0.6}>

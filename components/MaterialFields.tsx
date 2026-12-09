@@ -5,17 +5,23 @@ import { ArrowLeftRight } from "lucide-react";
 import {
   CAB_OUTLINES,
   CAB_OUTLINE_LABELS,
-  DRILL_LABELS,
-  DRILL_TYPES,
+  CHAIN_STYLES,
+  CHAIN_STYLE_LABELS,
+  ATTACHMENT_OPTIONS,
+  attachmentLabel,
+  hangs as isHangingShape,
+  hasOutline,
   type CabOutline,
+  type ChainStyle,
   type DrillType,
 } from "@/lib/bead-visual";
+import { FIT_SLACK_MM } from "@/lib/bezel-fit";
 import { toCents } from "@/lib/lots";
 import {
-  CHAIN_ELEMENT_MM,
   draftHangs,
-  mmText,
-  SHAPE_GROUPS,
+  foldedField,
+  shapeMenu,
+  shapeMenuValue,
   type VisualDraft,
   type VisualField,
   type VisualShape,
@@ -274,9 +280,10 @@ export function LotToggle({
 function sizeLabels(shape: VisualShape): { length: string; width: string } {
   switch (shape) {
     case "cabochon":
+    case "pendant":
       return { length: "Length (mm)", width: "Width (mm)" };
     case "bezel":
-      return { length: "Recess length (mm)", width: "Recess width (mm)" };
+      return { length: "Overall length (mm)", width: "Overall width (mm)" };
     case "chain":
       return { length: "Per element (mm)", width: "Link width (mm)" };
     default:
@@ -292,7 +299,10 @@ export function VisualFields({
   onChange,
   busy,
   turnControl,
+  category,
 }: {
+  /** The material's category: decides which shapes the Shape menu offers. */
+  category?: string;
   draft: VisualDraft;
   onChange: (patch: Partial<VisualDraft>, field: VisualField) => void;
   busy: boolean;
@@ -302,25 +312,34 @@ export function VisualFields({
   const fixedLength = draft.shape === "chain";
   const labels = sizeLabels(draft.shape);
   const hangs = draftHangs(draft);
-  const outlined = draft.shape === "cabochon" || draft.shape === "bezel";
+  const outlined = hasOutline(draft);
+  // In some categories the Shape menu picks the outline or link style itself.
+  const folded = foldedField(category, draft.shape);
+  const menu = shapeMenu(category, draft);
+  const pick = (value: string) => {
+    const option = menu.flatMap((g) => g.shapes).find((o) => o.value === value);
+    if (!option) return;
+    const { shape, length_mm, outline, chain_style } = option.patch;
+    // Each field is reported on its own, so only what changed counts as set
+    // by hand (and outranks a regenerated visual).
+    if (shape !== undefined && shape !== draft.shape) {
+      onChange(length_mm !== undefined ? { shape, length_mm } : { shape }, "shape");
+    }
+    if (outline !== undefined) onChange({ outline }, "outline");
+    if (chain_style !== undefined) onChange({ chain_style }, "style");
+  };
 
   return (
     <div className="grid grid-cols-2 gap-3">
       <label className="block text-xs text-gray-600">
         Shape
         <select
-          value={draft.shape}
-          onChange={(e) => {
-            const shape = e.target.value as VisualShape;
-            onChange(
-              shape === "chain" ? { shape, length_mm: mmText(CHAIN_ELEMENT_MM) } : { shape },
-              "shape"
-            );
-          }}
+          value={shapeMenuValue(category, draft)}
+          onChange={(e) => pick(e.target.value)}
           disabled={busy}
           className={`${fieldClass} mt-1 bg-white`}
         >
-          {SHAPE_GROUPS.map((g) => (
+          {menu.map((g) => (
             <optgroup key={g.label} label={g.label}>
               {g.shapes.map((s) => (
                 <option key={s.value} value={s.value}>
@@ -331,19 +350,48 @@ export function VisualFields({
           ))}
         </select>
       </label>
-      {outlined ? (
+      {outlined && folded !== "outline" ? (
         <label className="block text-xs text-gray-600">
-          {draft.shape === "bezel" ? "Recess shape" : "Face shape"}
+          {draft.shape === "bezel"
+            ? "Outer shape"
+            : draft.shape === "connector"
+              ? "Outline"
+              : draft.shape === "pendant"
+                ? "Shape"
+                : "Face shape"}
           <select
             value={draft.outline}
             onChange={(e) => onChange({ outline: e.target.value as CabOutline | "" }, "outline")}
             disabled={busy}
             className={`${fieldClass} mt-1 bg-white`}
           >
-            <option value="">Not recorded (oval)</option>
+            <option value="">
+              {draft.shape === "connector"
+                ? "Plain bar with end loops"
+                : draft.shape === "bezel"
+                  ? "Same shape as the recess"
+                  : "Not recorded (oval)"}
+            </option>
             {CAB_OUTLINES.map((o) => (
               <option key={o} value={o}>
                 {CAB_OUTLINE_LABELS[o]}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : draft.shape === "chain" && folded !== "chain_style" ? (
+        <label className="block text-xs text-gray-600">
+          Link style
+          <select
+            value={draft.chain_style}
+            onChange={(e) => onChange({ chain_style: e.target.value as ChainStyle | "" }, "style")}
+            disabled={busy}
+            className={`${fieldClass} mt-1 bg-white`}
+          >
+            <option value="">Not recorded (cable)</option>
+            {CHAIN_STYLES.map((c) => (
+              <option key={c} value={c}>
+                {CHAIN_STYLE_LABELS[c]}
               </option>
             ))}
           </select>
@@ -398,26 +446,80 @@ export function VisualFields({
             ? "A placed chain element is always a 1-inch segment; only the link width is drawn."
             : outlined
               ? hangs
-                ? "Enter the stone's length (long side) and width. To change which way it hangs, use Turned on the string. Turning it doesn't change these numbers."
-                : draft.shape === "cabochon"
-                  ? "The length runs along the string through the hole. If it was entered the wrong way, swap the two."
-                  : "Length is the long axis, which hangs vertically."
+                ? draft.shape === "bezel"
+                  ? "The whole piece, frame and loop included. The recess below is what decides which stones fit. To change which way it hangs, use Turned on the string."
+                  : "Enter the length (long side) and width. To change which way it hangs, use Turned on the string. Turning it doesn't change these numbers."
+                : isHangingShape(draft)
+                  ? "The length runs along the string, through the hole or from loop to loop. If it was entered the wrong way, swap the two."
+                  : draft.shape === "bezel"
+                    ? "The whole piece, frame and loop included. The recess below is what decides which stones fit."
+                    : "Length is the long axis, which hangs vertically."
               : "“Along strand” is the direction the string passes through. If the bead is drawn turned the wrong way, swap the two."}
         </p>
       </div>
-      {draft.shape === "cabochon" && (
+      {draft.shape === "bezel" && (
+        <div className="col-span-2 grid grid-cols-3 gap-2">
+          <label className="block text-xs text-gray-600">
+            Recess shape
+            <select
+              value={draft.recess_outline ?? ""}
+              onChange={(e) => onChange({ recess_outline: e.target.value as CabOutline | "" }, "recess")}
+              disabled={busy}
+              className={`${fieldClass} mt-1 bg-white`}
+            >
+              <option value="">Not recorded (oval)</option>
+              {CAB_OUTLINES.map((o) => (
+                <option key={o} value={o}>
+                  {CAB_OUTLINE_LABELS[o]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs text-gray-600">
+            Recess length (mm)
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              value={draft.recess_length_mm ?? ""}
+              onChange={(e) => onChange({ recess_length_mm: e.target.value }, "recess")}
+              disabled={busy}
+              className={`${fieldClass} mt-1`}
+            />
+          </label>
+          <label className="block text-xs text-gray-600">
+            Recess width (mm)
+            <input
+              type="number"
+              step="0.1"
+              min="0"
+              value={draft.recess_width_mm ?? ""}
+              onChange={(e) => onChange({ recess_width_mm: e.target.value }, "recess")}
+              disabled={busy}
+              className={`${fieldClass} mt-1`}
+            />
+          </label>
+          <p className="col-span-3 -mt-1 text-[11px] text-gray-500">
+            The recess is the stone it holds: a stone fits when it has this shape and is up to {FIT_SLACK_MM} mm
+            smaller on each side.
+          </p>
+        </div>
+      )}
+      {isHangingShape(draft) && (
         <label className="block text-xs text-gray-600">
-          Drill
+          {draft.shape === "cabochon" ? "Drill" : "How it attaches"}
           <select
             value={draft.drill}
             onChange={(e) => onChange({ drill: e.target.value as DrillType | "" }, "drill")}
             disabled={busy}
             className={`${fieldClass} mt-1 bg-white`}
           >
-            <option value="">Not recorded</option>
-            {DRILL_TYPES.map((d) => (
-              <option key={d} value={d}>
-                {DRILL_LABELS[d]}
+            <option value="">
+              Not recorded ({attachmentLabel(draft.shape, null).replace(/ \(.*\)$/, "").toLowerCase()})
+            </option>
+            {(ATTACHMENT_OPTIONS[draft.shape] ?? []).map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
               </option>
             ))}
           </select>

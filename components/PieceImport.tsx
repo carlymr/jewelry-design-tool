@@ -5,7 +5,7 @@ import MaterialDetailModal from "@/components/MaterialDetail";
 import MaterialPicker from "@/components/MaterialPicker";
 import PhotoLightbox from "@/components/PhotoLightbox";
 import StrandPreview, { type PreviewElement } from "@/components/StrandPreview";
-import { MAX_DESIGN_PHOTOS, type Design, type DesignListing, type Material } from "@/lib/types";
+import { MAX_DESIGN_PHOTOS, PLACEABLE_CATEGORIES, type Design, type DesignListing, type Material } from "@/lib/types";
 import { BEAD_SHAPES, COMPONENT_SHAPES, plainVisual, type BeadVisual } from "@/lib/bead-visual";
 import { GENERIC_CATALOG, isGeneric } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
@@ -1028,7 +1028,10 @@ function ExistingPicker({
 
 const CATEGORY_KIND = (category: string): ReviewMaterial["kind"] => {
   if (category === "Cabochons") return "stone";
-  if (category === "Findings") return "hardware";
+  if (category === "Beads") return "bead";
+  // Everything else placeable is hardware: findings, settings, bails,
+  // connectors, chain, pendants.
+  if (PLACEABLE_CATEGORIES.has(category)) return "hardware";
   return "bead";
 };
 
