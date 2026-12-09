@@ -7,6 +7,8 @@ import {
   COMPONENT_SHAPES,
   fmtMm,
   hasOutline,
+  normalizeBezel,
+  recessOf,
   type BeadVisual,
   type CabOutline,
   type ChainStyle,
@@ -33,6 +35,11 @@ export interface VisualDraft {
   outline: CabOutline | "";
   /** Chain only; "" = not recorded (drawn as cable). */
   chain_style: ChainStyle | "";
+  /** Bezel settings only: the recess (the stone it fits), as text. The
+   * size and outline above are then the whole piece. */
+  recess_length_mm?: string;
+  recess_width_mm?: string;
+  recess_outline?: CabOutline | "";
 }
 
 /** A placed chain element is always a 1-inch segment: stock counting by the
@@ -97,6 +104,13 @@ const FOLDS: Record<
     options: CAB_OUTLINES.map((o) => ({ value: o, label: CAB_OUTLINE_LABELS[o] })),
     unset: { label: "Bar with end loops", always: true },
   },
+  "Bezel settings": {
+    shape: "bezel",
+    field: "outline",
+    label: "Bezel setting (outer shape)",
+    options: CAB_OUTLINES.map((o) => ({ value: o, label: CAB_OUTLINE_LABELS[o] })),
+    unset: { label: "Same shape as the recess", always: true },
+  },
   Chain: {
     shape: "chain",
     field: "chain_style",
@@ -117,7 +131,7 @@ export function foldedField(
 
 /** The component shapes each hardware category offers. */
 const COMPONENTS_BY_CATEGORY: Record<string, readonly VisualShape[]> = {
-  "Bezel settings": ["bezel"],
+  "Bezel settings": [],
   Bails: ["bail"],
   Connectors: ["figure-eight", "triangle"],
   Chain: [],
@@ -204,6 +218,16 @@ export function visualDraftOf(v: BeadVisual): VisualDraft {
     drill: v.drill ?? "",
     outline: v.outline ?? "",
     chain_style: v.chain_style ?? "",
+    ...(v.shape === "bezel"
+      ? (() => {
+          const r = recessOf(normalizeBezel(v));
+          return {
+            recess_length_mm: mmText(r.length_mm),
+            recess_width_mm: mmText(r.width_mm),
+            recess_outline: r.outline ?? "",
+          };
+        })()
+      : {}),
   };
 }
 
@@ -222,18 +246,37 @@ export function parseDraftSize(d: VisualDraft): { length_mm: number; width_mm: n
   return { length_mm, width_mm };
 }
 
+/** A bezel's typed recess, or an error; nothing for other shapes. */
+export function parseDraftRecess(
+  d: VisualDraft
+): Pick<BeadVisual, "recess_length_mm" | "recess_width_mm" | "recess_outline"> | Record<string, never> {
+  if (d.shape !== "bezel") return {};
+  const recess_length_mm = parseFloat(d.recess_length_mm ?? "");
+  const recess_width_mm = parseFloat(d.recess_width_mm ?? "");
+  if (!(recess_length_mm > 0) || !(recess_width_mm > 0)) {
+    throw new Error("Enter the recess size: the stone the setting fits, in millimeters");
+  }
+  return { recess_length_mm, recess_width_mm, recess_outline: d.recess_outline || null };
+}
+
 /** Make a visual's shape-dependent fields agree with its shape: drill only on
  * cabochons, outline only on outlined shapes, turn only on cabochons, link
  * style only on chain, and a chain element one inch long. */
 export function settleShape(v: BeadVisual): BeadVisual {
-  return {
+  const bezel = v.shape === "bezel";
+  const settled: BeadVisual = {
     ...v,
     drill: v.shape === "cabochon" ? v.drill ?? null : null,
     outline: hasOutline(v) ? v.outline ?? null : null,
     turn: v.shape === "cabochon" ? v.turn ?? null : null,
     chain_style: v.shape === "chain" ? v.chain_style ?? null : null,
+    recess_length_mm: bezel ? v.recess_length_mm ?? null : null,
+    recess_width_mm: bezel ? v.recess_width_mm ?? null : null,
+    recess_outline: bezel ? v.recess_outline ?? null : null,
     ...(v.shape === "chain" ? { length_mm: CHAIN_ELEMENT_MM } : {}),
   };
+  // A bezel always has its recess and an outer size around it.
+  return normalizeBezel(settled);
 }
 
 /** `base` (colors, finish, pattern, turn) with everything in the draft
@@ -246,11 +289,12 @@ export function visualFromDraft(base: BeadVisual, d: VisualDraft): BeadVisual {
     drill: d.drill || null,
     outline: d.outline || null,
     chain_style: d.chain_style || null,
+    ...parseDraftRecess(d),
   });
 }
 
 /** A field of the visual the owner can set by hand. */
-export type VisualField = "shape" | "size" | "drill" | "outline" | "style";
+export type VisualField = "shape" | "size" | "drill" | "outline" | "style" | "recess";
 
 /** `base` (generated or stored) with only the fields the owner set taken
  * from the draft: what they typed outranks the model's guess, what they
@@ -269,5 +313,6 @@ export function applyDraftFields(
     ...(fields.has("drill") ? { drill: d.drill || null } : {}),
     ...(fields.has("outline") ? { outline: d.outline || null } : {}),
     ...(fields.has("style") ? { chain_style: d.chain_style || null } : {}),
+    ...(fields.has("recess") ? parseDraftRecess(d) : {}),
   });
 }

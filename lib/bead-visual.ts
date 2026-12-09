@@ -176,7 +176,7 @@ export const BeadVisualSchema = z.object({
   shape: z
     .enum(VISUAL_SHAPES)
     .describe(
-      "Closest basic shape. Beads: use 'chip' or 'nugget' for irregular stones, 'octagon' for cornerless/faceted cubes, 'flower' for carved flower beads. Components: 'chain' for link chain, 'jump-ring' for plain rings, 'lobster-clasp' for lobster/spring clasps, 'toggle-clasp' for toggle ring-and-bar clasps, 'hook-clasp' for S-hooks and hook-and-eye clasps, 'spring-ring-clasp' for spring ring clasps, 'connector' for links with a loop or hole at each end (spacer bars, flower and leaf connectors, open round or hexagon links; its outline says which), 'figure-eight' for infinity links and double-ring connectors, 'triangle' for triangle charms and open geometric connectors, 'cabochon' for flat-backed focal stones (drawn hanging as a pendant), 'bezel' for pendant blanks / bezel settings / cabochon bases (sized by the recess — the stone it fits — not the outer frame), 'bail' for pinch bails and pendant bails."
+      "Closest basic shape. Beads: use 'chip' or 'nugget' for irregular stones, 'octagon' for cornerless/faceted cubes, 'flower' for carved flower beads. Components: 'chain' for link chain, 'jump-ring' for plain rings, 'lobster-clasp' for lobster clasps, 'toggle-clasp' for toggle ring-and-bar clasps, 'hook-clasp' for S-hooks and hook-and-eye clasps, 'spring-ring-clasp' for spring ring clasps, 'connector' for links with a loop or hole at each end (spacer bars, flower and leaf connectors, open round or hexagon links; its outline says which), 'figure-eight' for infinity links and double-ring connectors, 'triangle' for triangle charms and open geometric connectors, 'cabochon' for flat-backed focal stones (drawn hanging as a pendant), 'bezel' for pendant blanks / bezel settings / cabochon bases (length_mm and width_mm are the whole piece; the recess the stone fits goes in recess_length_mm and recess_width_mm), 'bail' for pinch bails and pendant bails."
     ),
   length_mm: z
     .number()
@@ -225,6 +225,24 @@ export const BeadVisualSchema = z.object({
     .nullable()
     .describe(
       "Cabochons, bezel settings and connectors only (null for everything else). Face outline of the stone, of the recess a setting fits, or of a connector's body (null for a plain bar with end loops): 'oval' covers round and oval (the dimensions decide), 'rectangle' covers square/cushion/bar, 'teardrop' covers pear, 'marquise' for pointed-both-ends navettes, 'stalactite' for stalactite/agate slices (lumpy outline with concentric rings), 'trapiche' for trapiche slices (round-to-hexagonal with six radial spokes), 'freeform' for irregular cuts; 'octagon', 'heart', 'star', 'leaf', 'flower', 's-shape' and 'butterfly' mostly for metal connectors. Read it from a shape word in the name or the photo; null when unknown (drawn as oval)."
+    ),
+  recess_length_mm: z
+    .number()
+    .nullable()
+    .describe(
+      "Bezel settings only (null for everything else): the long side of the recess, the stone it fits, in mm. Always set it for a bezel; the listing's stated cabochon or blank size is the recess."
+    ),
+  recess_width_mm: z
+    .number()
+    .nullable()
+    .describe(
+      "Bezel settings only (null for everything else): the short side of the recess in mm (equal to recess_length_mm for a round recess)."
+    ),
+  recess_outline: z
+    .enum(CAB_OUTLINES)
+    .nullable()
+    .describe(
+      "Bezel settings only (null for everything else): the shape of the recess, from the same list as outline. The setting's own outline is its outer shape, which is often the same (a plain oval cup) but can differ (an oval recess in a flower or rose frame)."
     ),
   chain_style: z
     .enum(CHAIN_STYLES)
@@ -278,7 +296,56 @@ export function normalizeOrientation<V extends BeadVisual>(visual: V): V {
   if (HOLE_THROUGH_THIN_AXIS.has(visual.shape) && visual.length_mm > visual.width_mm) {
     return { ...visual, length_mm: visual.width_mm, width_mm: visual.length_mm };
   }
-  return visual;
+  return normalizeBezel(visual);
+}
+
+/** Wall a bezel setting is drawn with when its outer size isn't known: a
+ * little over a tenth of the recess's short side, at least 1 mm and at most
+ * 0.3 of it. */
+export const bezelRimMm = (recessLong: number, recessShort: number) => {
+  const short = Math.min(recessLong, recessShort);
+  return Math.min(Math.max(1, short * 0.12), short * 0.3);
+};
+
+/** A bezel setting's recess: the stone it fits. Rows saved before the
+ * recess had its own fields stored it as the size and outline, so that is
+ * the fallback (see normalizeBezel). */
+export function recessOf(v: BeadVisual): { length_mm: number; width_mm: number; outline: CabOutline | null } {
+  if (v.recess_length_mm && v.recess_width_mm) {
+    return { length_mm: v.recess_length_mm, width_mm: v.recess_width_mm, outline: v.recess_outline ?? v.outline ?? null };
+  }
+  return { length_mm: v.length_mm, width_mm: v.width_mm, outline: v.outline ?? null };
+}
+
+/** A bezel visual in its current form: `length_mm`/`width_mm`/`outline` the
+ * whole piece and `recess_*` the recess. A bezel saved before the recess had
+ * its own fields stored the recess as its size; that becomes the recess, and
+ * the outer size is the recess plus the wall it has always been drawn with
+ * (`bezelRimMm`). An outer size no bigger than the recess on an axis is
+ * widened the same way. Anything but a bezel comes back unchanged. */
+export function normalizeBezel<V extends BeadVisual>(v: V): V {
+  if (v.shape !== "bezel") return v;
+  const legacy = !(v.recess_length_mm && v.recess_width_mm);
+  const recess = recessOf(v);
+  const rim = bezelRimMm(recess.length_mm, recess.width_mm);
+  // The outer size is compared axis to axis with the recess turned to match.
+  const outerLengthwise = v.length_mm >= v.width_mm;
+  const recessLengthwise = recess.length_mm >= recess.width_mm;
+  const [rl, rw] =
+    outerLengthwise === recessLengthwise
+      ? [recess.length_mm, recess.width_mm]
+      : [recess.width_mm, recess.length_mm];
+  const length_mm = legacy || v.length_mm <= rl ? rl + 2 * rim : v.length_mm;
+  const width_mm = legacy || v.width_mm <= rw ? rw + 2 * rim : v.width_mm;
+  return {
+    ...v,
+    length_mm: Math.round(length_mm * 10) / 10,
+    width_mm: Math.round(width_mm * 10) / 10,
+    outline: legacy ? recess.outline : v.outline ?? null,
+    recess_length_mm: recess.length_mm,
+    recess_width_mm: recess.width_mm,
+    recess_outline: recess.outline,
+  };
 }
 
 /** A millimeter value trimmed for display: 25.4 stays, 4.0 reads "4". */
@@ -292,6 +359,11 @@ export function formatSizeMm(visual: BeadVisual | null | undefined): string | nu
   if (!visual) return null;
   const fmt = fmtMm;
   if (visual.shape === "chain") return `${fmt(visual.width_mm)} mm links, 1" per element`;
+  if (visual.shape === "bezel") {
+    const r = recessOf(visual);
+    const pair = (a: number, b: number) => (a === b ? `${fmt(a)} mm` : `${fmt(Math.max(a, b))} × ${fmt(Math.min(a, b))} mm`);
+    return `fits ${pair(r.length_mm, r.width_mm)}, ${pair(visual.length_mm, visual.width_mm)} overall`;
+  }
   if (visual.length_mm === visual.width_mm) return `${fmt(visual.width_mm)} mm`;
   if (hasOutline(visual)) return `${fmt(visual.length_mm)} × ${fmt(visual.width_mm)} mm`;
   return `${fmt(visual.width_mm)} × ${fmt(visual.length_mm)} mm`;
@@ -381,6 +453,9 @@ export function plainVisual(opts: {
     faceted: false,
     drill: null,
     outline: opts.shape === "cabochon" ? "oval" : null,
+    recess_length_mm: null,
+    recess_width_mm: null,
+    recess_outline: null,
     chain_style: null,
     turn: null,
   };
