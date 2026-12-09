@@ -31,6 +31,7 @@ const emptyLook = (): VisualDraft => ({
   width_mm: "",
   drill: "",
   outline: "",
+  chain_style: "",
 });
 
 /** What a lot cost, how much of that its specified items have claimed, and

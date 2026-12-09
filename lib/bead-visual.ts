@@ -51,6 +51,8 @@ export const COMPONENT_SHAPES = [
   "jump-ring",
   "lobster-clasp",
   "toggle-clasp",
+  "hook-clasp",
+  "spring-ring-clasp",
   "connector",
   "figure-eight",
   "triangle",
@@ -72,10 +74,11 @@ export const DRILL_LABELS: Record<DrillType, string> = {
   center: "Drilled through the length (strings inline)",
 };
 
-// Face outline of a cabochon (or the recess of a bezel setting). Round vs
-// oval is decided by the dimensions, so 'oval' covers both. Stalactite and
-// trapiche slices get their own entries because their look is the outline
-// plus a signature pattern (concentric rings / six radial spokes).
+// Face outline of a cabochon, the recess of a bezel setting, or the shape of
+// a connector. Round vs oval is decided by the dimensions, so 'oval' covers
+// both. Stalactite and trapiche slices get their own entries because their
+// look is the outline plus a signature pattern (concentric rings / six radial
+// spokes). The later entries (octagon onward) are mostly metal shapes.
 export const CAB_OUTLINES = [
   "oval",
   "rectangle",
@@ -87,6 +90,13 @@ export const CAB_OUTLINES = [
   "stalactite",
   "trapiche",
   "freeform",
+  "octagon",
+  "heart",
+  "star",
+  "leaf",
+  "flower",
+  "s-shape",
+  "butterfly",
 ] as const;
 export type CabOutline = (typeof CAB_OUTLINES)[number];
 export const CAB_OUTLINE_LABELS: Record<CabOutline, string> = {
@@ -100,10 +110,43 @@ export const CAB_OUTLINE_LABELS: Record<CabOutline, string> = {
   stalactite: "Stalactite slice",
   trapiche: "Trapiche slice",
   freeform: "Freeform",
+  octagon: "Octagon",
+  heart: "Heart",
+  star: "Star",
+  leaf: "Leaf",
+  flower: "Flower",
+  "s-shape": "S-shape",
+  butterfly: "Butterfly",
 };
-/** Shapes that carry a face outline. */
-export const hasOutline = (v: BeadVisual | null | undefined) =>
-  v?.shape === "cabochon" || v?.shape === "bezel";
+
+// How a chain's links look. Unset draws as cable.
+export const CHAIN_STYLES = [
+  "cable",
+  "curb",
+  "rolo",
+  "box",
+  "figaro",
+  "rope",
+  "snake",
+  "ball",
+  "figure-eight",
+] as const;
+export type ChainStyle = (typeof CHAIN_STYLES)[number];
+export const CHAIN_STYLE_LABELS: Record<ChainStyle, string> = {
+  cable: "Cable",
+  curb: "Curb",
+  rolo: "Rolo",
+  box: "Box",
+  figaro: "Figaro",
+  rope: "Rope",
+  snake: "Snake",
+  ball: "Ball",
+  "figure-eight": "Figure 8",
+};
+/** Shapes that carry an outline. */
+export const OUTLINED_SHAPES: ReadonlySet<string> = new Set(["cabochon", "bezel", "connector"]);
+export const hasOutline = (v: { shape: string } | null | undefined) =>
+  !!v && OUTLINED_SHAPES.has(v.shape);
 
 /** How a pendant-style element attaches to the strand. Bezel settings hang
  * from their own loop; cabochons depend on their drill type — an unrecorded
@@ -133,7 +176,7 @@ export const BeadVisualSchema = z.object({
   shape: z
     .enum(VISUAL_SHAPES)
     .describe(
-      "Closest basic shape. Beads: use 'chip' or 'nugget' for irregular stones, 'octagon' for cornerless/faceted cubes, 'flower' for carved flower beads. Components: 'chain' for link chain, 'jump-ring' for plain rings, 'lobster-clasp' for lobster/spring clasps, 'toggle-clasp' for toggle ring-and-bar clasps, 'connector' for straight bars with a loop at each end, 'figure-eight' for infinity links and double-ring connectors, 'triangle' for triangle charms and open geometric connectors, 'cabochon' for flat-backed focal stones (drawn hanging as a pendant), 'bezel' for pendant blanks / bezel settings / cabochon bases (sized by the recess — the stone it fits — not the outer frame), 'bail' for pinch bails and pendant bails."
+      "Closest basic shape. Beads: use 'chip' or 'nugget' for irregular stones, 'octagon' for cornerless/faceted cubes, 'flower' for carved flower beads. Components: 'chain' for link chain, 'jump-ring' for plain rings, 'lobster-clasp' for lobster/spring clasps, 'toggle-clasp' for toggle ring-and-bar clasps, 'hook-clasp' for S-hooks and hook-and-eye clasps, 'spring-ring-clasp' for spring ring clasps, 'connector' for links with a loop or hole at each end (spacer bars, flower and leaf connectors, open round or hexagon links; its outline says which), 'figure-eight' for infinity links and double-ring connectors, 'triangle' for triangle charms and open geometric connectors, 'cabochon' for flat-backed focal stones (drawn hanging as a pendant), 'bezel' for pendant blanks / bezel settings / cabochon bases (sized by the recess — the stone it fits — not the outer frame), 'bail' for pinch bails and pendant bails."
     ),
   length_mm: z
     .number()
@@ -181,7 +224,13 @@ export const BeadVisualSchema = z.object({
     .enum(CAB_OUTLINES)
     .nullable()
     .describe(
-      "Cabochons and bezel settings only (null for everything else). Face outline of the stone, or of the recess a setting fits: 'oval' covers round and oval (the dimensions decide), 'rectangle' covers square/cushion/bar, 'teardrop' covers pear, 'marquise' for pointed-both-ends navettes, 'stalactite' for stalactite/agate slices (lumpy outline with concentric rings), 'trapiche' for trapiche slices (round-to-hexagonal with six radial spokes), 'freeform' for irregular cuts. Read it from a shape word in the name or the photo; null when unknown (drawn as oval)."
+      "Cabochons, bezel settings and connectors only (null for everything else). Face outline of the stone, of the recess a setting fits, or of a connector's body (null for a plain bar with end loops): 'oval' covers round and oval (the dimensions decide), 'rectangle' covers square/cushion/bar, 'teardrop' covers pear, 'marquise' for pointed-both-ends navettes, 'stalactite' for stalactite/agate slices (lumpy outline with concentric rings), 'trapiche' for trapiche slices (round-to-hexagonal with six radial spokes), 'freeform' for irregular cuts; 'octagon', 'heart', 'star', 'leaf', 'flower', 's-shape' and 'butterfly' mostly for metal connectors. Read it from a shape word in the name or the photo; null when unknown (drawn as oval)."
+    ),
+  chain_style: z
+    .enum(CHAIN_STYLES)
+    .nullable()
+    .describe(
+      "Chain only (null for everything else). The link style named in the listing: cable (plain oval links), curb (flattened twisted links), rolo (round links), box, figaro (long and short links), rope (twisted), snake (smooth flexible tube), ball (bead chain), figure-eight. Null when not stated."
     ),
   turn: z
     .number()
@@ -332,6 +381,7 @@ export function plainVisual(opts: {
     faceted: false,
     drill: null,
     outline: opts.shape === "cabochon" ? "oval" : null,
+    chain_style: null,
     turn: null,
   };
 }

@@ -5,18 +5,19 @@ import { ArrowLeftRight } from "lucide-react";
 import {
   CAB_OUTLINES,
   CAB_OUTLINE_LABELS,
+  CHAIN_STYLES,
+  CHAIN_STYLE_LABELS,
   DRILL_LABELS,
   DRILL_TYPES,
+  hasOutline,
   type CabOutline,
+  type ChainStyle,
   type DrillType,
 } from "@/lib/bead-visual";
 import { toCents } from "@/lib/lots";
 import {
-  CHAIN_ELEMENT_MM,
   draftHangs,
-  mmText,
-  CAB_PICK,
-  foldsCabOutline,
+  foldedField,
   shapeMenu,
   shapeMenuValue,
   type VisualDraft,
@@ -308,9 +309,22 @@ export function VisualFields({
   const fixedLength = draft.shape === "chain";
   const labels = sizeLabels(draft.shape);
   const hangs = draftHangs(draft);
-  const outlined = draft.shape === "cabochon" || draft.shape === "bezel";
-  // In the Cabochons category the Shape menu picks the face shape itself.
-  const folded = foldsCabOutline(category, draft.shape);
+  const outlined = hasOutline(draft);
+  // In some categories the Shape menu picks the outline or link style itself.
+  const folded = foldedField(category, draft.shape);
+  const menu = shapeMenu(category, draft);
+  const pick = (value: string) => {
+    const option = menu.flatMap((g) => g.shapes).find((o) => o.value === value);
+    if (!option) return;
+    const { shape, length_mm, outline, chain_style } = option.patch;
+    // Each field is reported on its own, so only what changed counts as set
+    // by hand (and outranks a regenerated visual).
+    if (shape !== undefined && shape !== draft.shape) {
+      onChange(length_mm !== undefined ? { shape, length_mm } : { shape }, "shape");
+    }
+    if (outline !== undefined) onChange({ outline }, "outline");
+    if (chain_style !== undefined) onChange({ chain_style }, "style");
+  };
 
   return (
     <div className="grid grid-cols-2 gap-3">
@@ -318,23 +332,11 @@ export function VisualFields({
         Shape
         <select
           value={shapeMenuValue(category, draft)}
-          onChange={(e) => {
-            const value = e.target.value;
-            if (value.startsWith(CAB_PICK)) {
-              if (draft.shape !== "cabochon") onChange({ shape: "cabochon" }, "shape");
-              onChange({ outline: value.slice(CAB_PICK.length) as CabOutline | "" }, "outline");
-              return;
-            }
-            const shape = value as VisualShape;
-            onChange(
-              shape === "chain" ? { shape, length_mm: mmText(CHAIN_ELEMENT_MM) } : { shape },
-              "shape"
-            );
-          }}
+          onChange={(e) => pick(e.target.value)}
           disabled={busy}
           className={`${fieldClass} mt-1 bg-white`}
         >
-          {shapeMenu(category, draft).map((g) => (
+          {menu.map((g) => (
             <optgroup key={g.label} label={g.label}>
               {g.shapes.map((s) => (
                 <option key={s.value} value={s.value}>
@@ -345,19 +347,38 @@ export function VisualFields({
           ))}
         </select>
       </label>
-      {outlined && !folded ? (
+      {outlined && folded !== "outline" ? (
         <label className="block text-xs text-gray-600">
-          {draft.shape === "bezel" ? "Recess shape" : "Face shape"}
+          {draft.shape === "bezel" ? "Recess shape" : draft.shape === "connector" ? "Outline" : "Face shape"}
           <select
             value={draft.outline}
             onChange={(e) => onChange({ outline: e.target.value as CabOutline | "" }, "outline")}
             disabled={busy}
             className={`${fieldClass} mt-1 bg-white`}
           >
-            <option value="">Not recorded (oval)</option>
+            <option value="">
+              {draft.shape === "connector" ? "Plain bar with end loops" : "Not recorded (oval)"}
+            </option>
             {CAB_OUTLINES.map((o) => (
               <option key={o} value={o}>
                 {CAB_OUTLINE_LABELS[o]}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : draft.shape === "chain" && folded !== "chain_style" ? (
+        <label className="block text-xs text-gray-600">
+          Link style
+          <select
+            value={draft.chain_style}
+            onChange={(e) => onChange({ chain_style: e.target.value as ChainStyle | "" }, "style")}
+            disabled={busy}
+            className={`${fieldClass} mt-1 bg-white`}
+          >
+            <option value="">Not recorded (cable)</option>
+            {CHAIN_STYLES.map((c) => (
+              <option key={c} value={c}>
+                {CHAIN_STYLE_LABELS[c]}
               </option>
             ))}
           </select>
