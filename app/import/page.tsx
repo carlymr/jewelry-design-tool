@@ -22,6 +22,7 @@ interface Seed {
   /** The design's starting name and saved listing, from an Etsy listing. */
   name?: string;
   etsyListing?: DesignListing;
+  etsySold?: boolean;
   queueItem?: ImportQueueItem;
 }
 
@@ -30,6 +31,7 @@ const fromOrigin = (o: EtsyOrigin) => ({
   etsyUrl: o.url,
   name: o.name,
   etsyListing: o.listing ?? undefined,
+  etsySold: o.sold ?? false,
 });
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "unknown error");
@@ -107,6 +109,7 @@ export default function ImportPage() {
         etsyListingUrl={seed?.etsyUrl}
         initialName={seed?.name}
         etsyListing={seed?.etsyListing}
+        etsySold={seed?.etsySold}
         queueItem={seed?.queueItem}
       />
     </main>

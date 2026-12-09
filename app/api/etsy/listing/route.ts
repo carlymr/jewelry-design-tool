@@ -20,6 +20,7 @@ export async function GET(request: NextRequest) {
       title: listing.title,
       description: listing.description,
       url: listing.url,
+      sold: listing.sold,
       tags: listing.tags,
       materials: listing.materials,
       price: listing.price,

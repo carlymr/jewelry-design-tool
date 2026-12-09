@@ -124,6 +124,8 @@ export interface EtsyListingSummary {
   listing_id: number;
   title: string;
   url: string;
+  /** From the shop's sold-out listings rather than its active ones. */
+  sold: boolean;
 }
 
 export interface EtsyListingDetail {
@@ -131,6 +133,8 @@ export interface EtsyListingDetail {
   title: string;
   description: string;
   url: string;
+  /** Etsy says it's sold out: the piece sold. */
+  sold: boolean;
   tags: string[];
   materials: string[];
   /** Null when the listing has no single price. */
@@ -151,9 +155,10 @@ export function etsyListingId(url: string | null | undefined): number | null {
 export const etsyListingIds = (urls: (string | null | undefined)[]) =>
   new Set(urls.map(etsyListingId).filter((id): id is number => id !== null));
 
-export const fetchEtsyListings = (offset: number) =>
+/** One page of the shop's active listings, or with `sold` its sold-out ones. */
+export const fetchEtsyListings = (offset: number, sold = false) =>
   call<{ count: number; offset: number; results: EtsyListingSummary[] }>(
-    `/api/etsy/listings?offset=${offset}`
+    `/api/etsy/listings?offset=${offset}${sold ? "&state=sold_out" : ""}`
   );
 
 export const fetchEtsyListing = (id: number) =>
