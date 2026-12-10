@@ -64,6 +64,7 @@ import { curveGeometry, curvePath } from "@/lib/strand-layout";
 import {
   beadWidthMm,
   CABOCHON_BAIL_MM,
+  bailHang,
   FALLBACK_BEAD_MM,
   hasBail,
   isPendant,
@@ -155,20 +156,6 @@ function readPins(key: string): string[] {
  * it links into the strand like a bead rather than hanging below it. */
 function inlineSetting(p: { setting?: { visual?: BeadVisual | null } | null }): boolean {
   return !!p.setting?.visual && pendantAttachment(p.setting.visual) === "inline";
-}
-
-/** Where a stone sits when it hangs from a real bail (GRA-61), at a given
- * scale. The bail draws in its own length × width box with its loop at the
- * top and its prongs pinching down to a point (see BeadSwatch's "bail"), so
- * the loop sits on the string (its centre half a stroke below it) and the
- * stone starts a little above the prongs' tip, where they grip it. Sizes are
- * floored the way the bail's own drawing floors them. */
-function bailHang(bail: BeadVisual, scale: number) {
-  const L = Math.max(1, bail.length_mm * scale);
-  const W = Math.max(1, bail.width_mm * scale);
-  // The loop's radius, as the bail's own drawing computes it.
-  const above = Math.max(0.8, Math.min(L * 0.42, W * 0.3));
-  return { L, W, above, stoneTop: Math.max(0, W * 0.8 - above) };
 }
 
 interface Props {
@@ -1278,7 +1265,12 @@ export default function DesignBoard({
   const writeThumbnail = async (designId: string, previousPath: string | null) => {
     const elements = beads.map((b) => {
       const m = materialById.get(b.material_id);
-      return { visual: m?.visual ?? null, facePath: m?.face_path ?? null };
+      return {
+        visual: m?.visual ?? null,
+        facePath: m?.face_path ?? null,
+        setting: settingOf(b)?.visual ?? null,
+        bail: bailOf(b)?.visual ?? null,
+      };
     });
     const path = await saveDesignThumbnail(designId, previousPath, elements);
     setDesigns((prev) =>
