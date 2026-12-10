@@ -22,11 +22,12 @@ import {
   Gem,
   Link2,
 } from "lucide-react";
-import BeadSwatch, { Bead, settingBoxPx } from "@/components/BeadSwatch";
+import BeadSwatch from "@/components/BeadSwatch";
 import BeadFilters from "@/components/BeadFilters";
 import SearchField from "@/components/SearchField";
 import MaterialDetailModal from "@/components/MaterialDetail";
 import EtsyListingPicker from "@/components/EtsyListingPicker";
+import { elementLayout, StrandElement } from "@/components/StrandElement";
 import DesignPhotos from "@/components/DesignPhotos";
 import DesignHeader from "@/components/DesignHeader";
 import ImportQueueModal from "@/components/ImportQueueModal";
@@ -51,8 +52,6 @@ import {
 } from "@/lib/designs";
 import {
   pendantAttachment,
-  stoneTurn,
-  inlineTurn,
   colorFamilyOf,
   formatSizeMm,
   sizeBucketOf,
@@ -63,11 +62,7 @@ import {
 import { curveGeometry, curvePath } from "@/lib/strand-layout";
 import {
   beadWidthMm,
-  CABOCHON_BAIL_MM,
-  bailHang,
   FALLBACK_BEAD_MM,
-  hasBail,
-  isPendant,
 } from "@/lib/strand-spacing";
 import {
   FIT_SLACK_MM,
@@ -150,12 +145,6 @@ function readPins(key: string): string[] {
   } catch {
     return [];
   }
-}
-
-/** Whether a placed stone sits in a bezel connector (a loop at each end), so
- * it links into the strand like a bead rather than hanging below it. */
-function inlineSetting(p: { setting?: { visual?: BeadVisual | null } | null }): boolean {
-  return !!p.setting?.visual && pendantAttachment(p.setting.visual) === "inline";
 }
 
 interface Props {
@@ -1406,30 +1395,21 @@ export default function DesignBoard({
   };
 
   // --- strand rendering constants ---
+  // Each element's drawn extent in millimetres: how wide the strand is across
+  // the string, and how far the longest pendant hangs below it.
+  const extentsMm = strand.placed.map((p) =>
+    p.material?.visual
+      ? elementLayout(p.material.visual, { setting: p.setting?.visual, bail: p.bail?.visual })
+      : null
+  );
   const maxWidthMm = Math.max(
     10,
-    ...strand.placed.map((p) => beadWidthMm(inlineSetting(p) ? p.setting! : p.material))
+    ...extentsMm.map((d, i) =>
+      d?.kind === "inline" ? d.halfWidth * 2 : beadWidthMm(strand.placed[i].material)
+    )
   );
-  // Extra vertical room below the string for hanging cabochon pendants.
-  const pendantDropMm = Math.max(
-    0,
-    ...strand.placed.map((p) => {
-      const v = p.material?.visual;
-      if (!v) return 0;
-      // The drop is the stone's length when it is turned to hang vertically,
-      // otherwise its width (see the pendant branch of the strand).
-      const vertical = stoneTurn(v, true) % 180 !== 0;
-      if (inlineSetting(p)) return 0;
-      if (p.setting?.visual) {
-        const box = settingBoxPx(p.setting.visual, 1, v);
-        return vertical ? box.L : box.W;
-      }
-      const stoneMm = vertical ? v.length_mm : v.width_mm;
-      // A stone on a real bail hangs below the bail's prongs.
-      if (p.bail?.visual) return bailHang(p.bail.visual, 1).stoneTop + stoneMm;
-      return isPendant(v) ? (hasBail(v) ? CABOCHON_BAIL_MM : 0) + stoneMm : 0;
-    })
-  );
+  // Extra vertical room below the string for hanging pendants.
+  const pendantDropMm = Math.max(0, ...extentsMm.map((d) => (d?.kind === "hang" ? d.drop : 0)));
   const rulerHeight = 34;
   const marginLeft = 24;
   const boardMm = Math.max(targetMm, strand.totalMm) + 30;
@@ -2118,44 +2098,22 @@ export default function DesignBoard({
                 on the strand with local x along the direction of travel, so
                 the same drawing works straight or curved */}
             {strand.placed.map((p) => {
-              const visual = p.material?.visual ?? null;
-              // A stone in a bezel connector strings inline, drawn at the
-              // connector's size and turned as the connector is.
-              const linkSetting = inlineSetting(p) ? p.setting!.visual! : null;
-              const widthMm = beadWidthMm(linkSetting ? p.setting! : p.material);
               const selected = range && p.index >= range.start && p.index <= range.end;
               const centerS = p.xMm + p.lengthMm / 2;
-              const lengthPx = p.lengthMm * pxPerMm;
-              const widthPx = widthMm * pxPerMm;
-              const setting = p.setting?.visual ?? null;
-              // A real bail from inventory (GRA-61), drawn in place of the
-              // generic ring. A stone on one always hangs.
-              const realBail = p.bail?.visual ?? null;
-              if (visual && !linkSetting && (setting || realBail || isPendant(visual))) {
+              // How the element is drawn (hanging or inline, with its bezel
+              // setting or bail), shared with the thumbnail and the import
+              // preview.
+              const drawn = p.material?.visual
+                ? elementLayout(p.material.visual, { setting: p.setting?.visual, bail: p.bail?.visual }, pxPerMm)
+                : null;
+              const seed = p.material?.id ?? "missing";
+              const face = p.material?.face_path ? faceUrls[p.material.face_path] ?? null : null;
+              if (drawn?.kind === "hang") {
+                const visual = drawn.visual;
                 // Pendant local frame: the string at the origin, stone hanging
                 // toward +y. On the worn curve, +y is rotated to gravity
-                // (drape) or radially outward (bracelet). A set stone's box
-                // is its bezel's frame; it hangs from the bezel's loop.
-                const box = setting
-                  ? settingBoxPx(setting, pxPerMm, visual)
-                  : { L: visual.length_mm * pxPerMm, W: visual.width_mm * pxPerMm };
-                // The stone is turned as its stored turn says; a quarter or
-                // three-quarter turn puts its length across the drop instead.
-                const turn = stoneTurn(visual, true);
-                const vertical = turn % 180 !== 0;
-                const stoneL = vertical ? box.L : box.W;
-                const stoneW = vertical ? box.W : box.L;
-                const bail = !setting && !realBail && hasBail(visual);
-                const bailR = bail ? (CABOCHON_BAIL_MM / 2) * pxPerMm : 0;
-                const hang = realBail ? bailHang(realBail, pxPerMm) : null;
-                // Undrilled (or unrecorded) stones have no hardware yet — a
-                // dashed amber bail marks the setting they still need.
-                const bailDash = bail && pendantAttachment(visual) === "placeholder";
-                const stoneTop = hang ? hang.stoneTop : bail ? bailR * 1.6 : 0;
-                // How far the hardware reaches above the string, and how wide
-                // the whole pendant is, for the selection highlight.
-                const above = hang ? hang.above : bailR;
-                const pendantW = Math.max(stoneW, hang?.L ?? 0);
+                // (drape) or radially outward (bracelet).
+                const { setting, bail: realBail } = drawn;
                 const drillNote = setting
                   ? `Set in ${p.setting?.name ?? "bezel setting"}`
                   : realBail
@@ -2181,48 +2139,30 @@ export default function DesignBoard({
                     <title>{`${p.material?.name ?? fallbackName} · ${drillNote}`}</title>
                     {selected && (
                       <rect
-                        x={-pendantW / 2 - 1.5}
-                        y={-above - 3}
-                        width={pendantW + 3}
-                        height={stoneTop + above + stoneL + 6}
+                        x={-drawn.width / 2 - 1.5}
+                        y={-drawn.above - 3}
+                        width={drawn.width + 3}
+                        height={drawn.above + drawn.drop + 6}
                         rx={4}
                         fill="#a855f7"
                         opacity={0.25}
                       />
                     )}
-                    {bail && (
-                      <circle
-                        cx={0}
-                        cy={bailR * 0.6}
-                        r={bailR}
-                        fill="none"
-                        stroke={bailDash ? "#d97706" : "#9ca3af"}
-                        strokeWidth={Math.max(1, bailR * 0.35)}
-                        strokeDasharray={bailDash ? `${bailR * 0.7} ${bailR * 0.5}` : undefined}
-                      />
-                    )}
-                    {hang && realBail && (
-                      <g transform={`translate(${-hang.L / 2}, ${-hang.above})`}>
-                        <Bead visual={realBail} pxPerMm={pxPerMm} seed={p.bail?.id ?? "bail"} />
-                      </g>
-                    )}
-                    {/* Centered on the drop: the drawing is turned by the
-                        stone's stored turn, and its face photo turned back by
-                        the same amount so the photo reads as it was taken. */}
-                    <g
-                      transform={`translate(0, ${stoneTop + stoneL / 2}) rotate(${turn}) translate(${-box.L / 2}, ${-box.W / 2})`}
-                    >
-                      <Bead
-                        visual={visual}
-                        setting={setting}
-                        pxPerMm={pxPerMm}
-                        seed={p.material?.id ?? "missing"}
-                        face={faceUrlOf(p.material, faceUrls, -turn)}
-                      />
-                    </g>
+                    {/* An undrilled (or unrecorded) stone has no hardware
+                        yet: a dashed amber ring marks the setting it needs. */}
+                    <StrandElement
+                      layout={drawn}
+                      pxPerMm={pxPerMm}
+                      seed={seed}
+                      bailSeed={p.bail?.id ?? "bail"}
+                      face={face}
+                      markUnset
+                    />
                   </g>
                 );
               }
+              const lengthPx = p.lengthMm * pxPerMm;
+              const widthPx = drawn ? drawn.halfWidth * 2 : beadWidthMm(p.material) * pxPerMm;
               return (
                 <g
                   key={p.index}
@@ -2246,19 +2186,11 @@ export default function DesignBoard({
                         opacity={0.25}
                       />
                     )}
-                    {visual ? (
+                    {drawn ? (
                       // A stone or pendant strung inline is turned by its
                       // stored turn (a quarter turn: drilled across its width).
-                      <g
-                        transform={`translate(${lengthPx / 2}, ${widthPx / 2}) rotate(${inlineTurn(linkSetting ?? visual)}) translate(${(-(linkSetting ?? visual).length_mm * pxPerMm) / 2}, ${(-(linkSetting ?? visual).width_mm * pxPerMm) / 2})`}
-                      >
-                        <Bead
-                          visual={visual}
-                          setting={linkSetting}
-                          pxPerMm={pxPerMm}
-                          seed={p.material?.id ?? "missing"}
-                          face={faceUrlOf(p.material, faceUrls, -inlineTurn(linkSetting ?? visual))}
-                        />
+                      <g transform={`translate(${lengthPx / 2}, ${widthPx / 2})`}>
+                        <StrandElement layout={drawn} pxPerMm={pxPerMm} seed={seed} face={face} />
                       </g>
                     ) : (
                       <g>

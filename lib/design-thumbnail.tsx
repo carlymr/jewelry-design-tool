@@ -1,23 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { Bead, settingBoxPx } from "@/components/BeadSwatch";
-import { inlineTurn, pendantAttachment, stoneTurn, type BeadVisual } from "@/lib/bead-visual";
-import {
-  bailHang,
-  beadLengthMm,
-  beadWidthMm,
-  CABOCHON_ADVANCE_MM,
-  CABOCHON_BAIL_MM,
-  hasBail,
-  isPendant,
-} from "@/lib/strand-spacing";
+import { elementLayout, StrandElement } from "@/components/StrandElement";
+import type { BeadVisual } from "@/lib/bead-visual";
+import { mountedAdvanceMm } from "@/lib/strand-spacing";
 import { DESIGN_PHOTOS_BUCKET, deleteDesignPhotos } from "@/lib/design-photos";
-import { materialFaceUrls, type FaceImage } from "@/lib/material-faces";
+import { materialFaceUrls } from "@/lib/material-faces";
 import { updateDesign } from "@/lib/designs";
 import { uploadOwnedPhoto } from "@/lib/photo-upload";
 
 // The design's thumbnail (GRA-56): a few beads of the strand, centred on the
 // first cabochon (or the middle when there is none), drawn in a straight row
-// with the board's own bead renderer. It's a picture for the design list, so
+// with the board's own element renderer (`StrandElement`). It's a picture for the design list, so
 // it's small. Cabochons show their face photo when they have one (inlined, so
 // the picture stays readable). A stone's bezel setting or bail is drawn as on
 // the board: a bezel connector links inline, any other mount hangs.
@@ -53,54 +45,10 @@ export function thumbnailWindow<T extends { visual: BeadVisual | null }>(element
   return elements.slice(start, start + THUMB_ELEMENTS);
 }
 
-/** Where one element sits and how it is drawn, in millimetres, following the
- * board's strand: `advance` along the string, and either a hanging piece
- * (stone below the string, from its bezel's loop, a bail, or a ring) or an
- * inline one (centred on the string). */
-function layoutOf(e: ThumbElement) {
-  const v = e.visual;
-  if (!v) return { advance: beadLengthMm({ visual: null }), above: 0, below: 0, reach: 0, draw: null };
-  const setting = e.setting ?? null;
-  // A stone in a bezel connector strings inline, at the connector's size and
-  // turned as the connector is.
-  const link = setting && pendantAttachment(setting) === "inline" ? setting : null;
-  const bail = setting ? null : e.bail ?? null;
-  if (!link && (setting || bail || isPendant(v))) {
-    const box = setting ? settingBoxPx(setting, 1, v) : { L: v.length_mm, W: v.width_mm };
-    const turn = stoneTurn(v, true);
-    const vertical = turn % 180 !== 0;
-    const stoneL = vertical ? box.L : box.W;
-    const stoneW = vertical ? box.W : box.L;
-    const ringR = !setting && !bail && hasBail(v) ? CABOCHON_BAIL_MM / 2 : 0;
-    const hang = bail ? bailHang(bail, 1) : null;
-    const stoneTop = hang ? hang.stoneTop : ringR * 1.6;
-    const advance = setting
-      ? CABOCHON_ADVANCE_MM
-      : bail
-        ? bail.length_mm >= 1 ? bail.length_mm : CABOCHON_ADVANCE_MM
-        : beadLengthMm({ visual: v });
-    return {
-      advance,
-      above: hang ? hang.above : ringR * 0.4,
-      below: stoneTop + stoneL,
-      reach: Math.max(stoneW, hang?.L ?? 0) / 2,
-      draw: { kind: "hang" as const, v, setting, bail, hang, box, turn, ringR, stoneY: stoneTop + stoneL / 2 },
-    };
-  }
-  const ref = link ?? v;
-  const half = beadWidthMm({ visual: ref }) / 2;
-  return {
-    advance: beadLengthMm({ visual: ref }),
-    above: half,
-    below: half,
-    reach: 0,
-    draw: { kind: "inline" as const, v, link, ref, turn: inlineTurn(ref) },
-  };
-}
-
-/** The crop as an SVG: a string through the middle, with each bead placed at
- * its advance along it. Pendants hang below, as on the board. `faces` runs
- * alongside `elements`: a data URL, or null for the generated look. */
+/** The crop as an SVG in millimetres: a string through the middle, with each
+ * element placed at its advance along it and drawn as the board draws it.
+ * `faces` runs alongside `elements`: a data URL, or null for the generated
+ * look. */
 function ThumbnailStrand({
   elements,
   faces,
@@ -110,20 +58,24 @@ function ThumbnailStrand({
 }) {
   let x = 0;
   const items = elements.map((e, i) => {
-    const layout = layoutOf(e);
-    const item = { ...layout, i, cx: x + layout.advance / 2, face: faces[i] };
-    x += layout.advance;
+    const advance = mountedAdvanceMm(e.visual, e.setting, e.bail);
+    // An unset element keeps its place, drawn as nothing.
+    const layout = e.visual ? elementLayout(e.visual, e) : null;
+    const item = { layout, i, cx: x + advance / 2, face: faces[i] };
+    x += advance;
     return item;
   });
   const total = x;
-  // A pendant's stone is centred on its slot and can be wider than the slot, so
-  // the picture also covers the widest stone's horizontal reach.
-  const left = Math.min(0, ...items.map((it) => it.cx - it.reach));
-  const right = Math.max(total, ...items.map((it) => it.cx + it.reach));
-  const top = -(Math.max(0, ...items.map((it) => it.above)) + PAD_MM);
+  const hung = items.flatMap((it) => (it.layout?.kind === "hang" ? [{ ...it.layout, cx: it.cx }] : []));
+  const halfWidth = Math.max(0, ...items.map((it) => (it.layout?.kind === "inline" ? it.layout.halfWidth : 0)));
+  // A pendant is centred on its slot and can be wider than the slot, so the
+  // picture also covers the widest one's horizontal reach.
+  const left = Math.min(0, ...hung.map((h) => h.cx - h.width / 2));
+  const right = Math.max(total, ...hung.map((h) => h.cx + h.width / 2));
+  const top = -(Math.max(halfWidth, ...hung.map((h) => h.above)) + PAD_MM);
   // The bottom edge clears whichever goes lower: the inline beads' lower
   // halves or a hanging pendant.
-  const bottom = Math.max(0, ...items.map((it) => it.below)) + PAD_MM;
+  const bottom = Math.max(halfWidth, ...hung.map((h) => h.drop)) + PAD_MM;
   const height = bottom - top;
   const width = right - left + PAD_MM * 2;
 
@@ -136,38 +88,13 @@ function ThumbnailStrand({
     >
       <rect x={left - PAD_MM} y={top} width={width} height={height} fill="#ffffff" />
       <line x1={0} y1={0} x2={total} y2={0} stroke="#a8a29e" strokeWidth={0.6} />
-      {items.map(({ draw: d, i, cx, face }) => {
-        if (!d) return null; // an unset element keeps its place, drawn as nothing
-        const seed = `thumb-${i}`;
-        // The piece is turned by `turn` as a whole, so its photo is turned back
-        // by the same amount to read as taken (as the board does).
-        const faceImage: FaceImage | null = face ? { href: face, rotation: (360 - d.turn) % 360 } : null;
-        if (d.kind === "inline") {
-          return (
-            <g
-              key={seed}
-              transform={`translate(${cx} 0) rotate(${d.turn}) translate(${-d.ref.length_mm / 2} ${-d.ref.width_mm / 2})`}
-            >
-              <Bead visual={d.v} setting={d.link} pxPerMm={1} seed={seed} face={faceImage} />
-            </g>
-          );
-        }
-        return (
-          <g key={seed} transform={`translate(${cx} 0)`}>
-            {d.ringR > 0 && (
-              <circle cx={0} cy={d.ringR * 0.6} r={d.ringR} fill="none" stroke="#9ca3af" strokeWidth={0.4} />
-            )}
-            {d.hang && d.bail && (
-              <g transform={`translate(${-d.hang.L / 2} ${-d.hang.above})`}>
-                <Bead visual={d.bail} pxPerMm={1} seed={`${seed}-bail`} />
-              </g>
-            )}
-            <g transform={`translate(0 ${d.stoneY}) rotate(${d.turn}) translate(${-d.box.L / 2} ${-d.box.W / 2})`}>
-              <Bead visual={d.v} setting={d.setting} pxPerMm={1} seed={seed} face={faceImage} />
-            </g>
+      {items.map(({ layout, i, cx, face }) =>
+        layout ? (
+          <g key={i} transform={`translate(${cx} 0)`}>
+            <StrandElement layout={layout} pxPerMm={1} seed={`thumb-${i}`} face={face} />
           </g>
-        );
-      })}
+        ) : null
+      )}
     </svg>
   );
 }
