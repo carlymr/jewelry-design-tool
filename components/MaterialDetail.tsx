@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ExternalLink, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, X } from "lucide-react";
 import BeadSwatch from "@/components/BeadSwatch";
 import PhotoVisualButton from "@/components/PhotoVisualButton";
 import type { PhotoPatch } from "@/components/PhotoReview";
@@ -129,15 +129,43 @@ export function SourcePanel({
   );
 }
 
-/** One titled group of the modal's fields. */
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+/** One titled group of the modal's fields. With `onToggle` its heading is a
+ * button that shows or hides the fields; `summary` stands in while hidden. */
+function Section({
+  title,
+  children,
+  open = true,
+  onToggle,
+  summary,
+}: {
+  title: string;
+  children: ReactNode;
+  open?: boolean;
+  onToggle?: () => void;
+  summary?: ReactNode;
+}) {
+  const heading = "text-[11px] font-semibold uppercase tracking-wide text-gray-500";
   return (
     <section className="py-4 first:pt-0 last:pb-0 space-y-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{title}</h3>
-        {hint && <span className="text-[11px] text-gray-400 text-right">{hint}</span>}
-      </div>
-      {children}
+      {onToggle ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="w-full flex items-center justify-between gap-3 text-left rounded hover:bg-gray-50 -mx-1 px-1 py-0.5"
+        >
+          <span className={`${heading} inline-flex items-center gap-1`}>
+            {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+            {title}
+          </span>
+          {!open && summary && (
+            <span className="text-[11px] text-gray-400 inline-flex items-center gap-1.5 min-w-0">{summary}</span>
+          )}
+        </button>
+      ) : (
+        <h3 className={heading}>{title}</h3>
+      )}
+      {open && children}
     </section>
   );
 }
@@ -215,7 +243,6 @@ function FacePhoto({
         )}
       </span>
       <div className="flex flex-col gap-1 text-xs min-w-0">
-        <span className="text-gray-600">Face photo</span>
         <span className="text-gray-400">
           Shown cropped to the stone&apos;s outline, centered on the photo. Use a close-up with the stone in the middle.
         </span>
@@ -383,6 +410,11 @@ export default function MaterialDetailModal({
   );
   const face = faceUrlOf(material, faceUrls);
   const showLook = !!look && !lot;
+  // Color and finish starts collapsed for a stone with a face photo, and
+  // follows the photo being added or removed until the owner toggles it.
+  const hasFace = !!material.face_path && look?.shape === "cabochon";
+  const [colorOverride, setColorOverride] = useState<boolean | null>(null);
+  const colorOpen = !hasFace || (colorOverride ?? false);
 
   const handleSave = async () => {
     setBusy(true);
@@ -579,14 +611,35 @@ export default function MaterialDetailModal({
           </div>
 
           <div className="divide-y divide-gray-100 border-t border-gray-100 mt-4 pt-4 md:border-t-0 md:mt-0 md:pt-0">
+          {material.visual?.shape === "cabochon" && (
+            <Section title="Face photo">
+              <FacePhoto material={material} faceUrl={face} onChanged={onChanged} onError={setError} />
+            </Section>
+          )}
+
           {look && !lot && (
-            <Section title="Color and finish">
+            <Section
+              title="Color and finish"
+              // A stone with a face photo is drawn from the photo, so its
+              // colors are tucked away until asked for.
+              open={colorOpen}
+              onToggle={hasFace ? () => setColorOverride(!colorOpen) : undefined}
+              summary={
+                <>
+                  <span
+                    className="w-3 h-3 rounded-full border border-gray-300 shrink-0"
+                    style={{ background: look.color }}
+                  />
+                  Drawn from the face photo
+                </>
+              }
+            >
               <ColorFields
                 draft={look}
                 onChange={setLookDraft}
                 busy={busy}
                 note={
-                  material.face_path && look.shape === "cabochon"
+                  hasFace
                     ? "This stone is drawn from its face photo, so the color shows only where the photo doesn't (and in the color filter)."
                     : null
                 }
@@ -638,12 +691,6 @@ export default function MaterialDetailModal({
                   )
                 }
               />
-            </Section>
-          )}
-
-          {material.visual?.shape === "cabochon" && (
-            <Section title="Face photo">
-              <FacePhoto material={material} faceUrl={face} onChanged={onChanged} onError={setError} />
             </Section>
           )}
 
