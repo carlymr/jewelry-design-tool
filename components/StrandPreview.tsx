@@ -1,10 +1,10 @@
 "use client";
 
 import { useMemo } from "react";
-import { Bead } from "@/components/BeadSwatch";
-import { inlineTurn, type BeadVisual } from "@/lib/bead-visual";
+import { elementLayout, StrandElement } from "@/components/StrandElement";
+import type { BeadVisual } from "@/lib/bead-visual";
 import { curveGeometry, curvePath } from "@/lib/strand-layout";
-import { beadLengthMm, isPendant, pendantGeometry } from "@/lib/strand-spacing";
+import { beadLengthMm } from "@/lib/strand-spacing";
 
 // A picture of the strand as it will look on the board's "as worn" view, drawn
 // with the same curve, spacing and bead renderer so the owner can judge the
@@ -79,27 +79,13 @@ export default function StrandPreview({
           );
         }
 
-        if (isPendant(v)) {
-          // A pendant hangs from its bail: its local +y points down, and the
-          // stone is turned by its stored turn, as on the board.
-          const g = pendantGeometry(v);
-          return (
-            <g key={p.key} transform={`translate(${pt.x} ${pt.y}) rotate(${pt.hangDeg - 90})`}>
-              {g.bail && (
-                <circle cx={0} cy={g.bailR * 0.6} r={g.bailR} fill="none" stroke="#9ca3af" strokeWidth={0.4} />
-              )}
-              <g transform={`translate(0 ${g.stoneTop + g.stoneL / 2}) rotate(${g.turn}) translate(${-v.length_mm / 2} ${-v.width_mm / 2})`}>
-                <Bead visual={v} pxPerMm={1} seed={p.key} />
-              </g>
-            </g>
-          );
-        }
-
+        // A pendant hangs (its local +y points down); anything else follows
+        // the string. Drawn as the board draws it.
+        const d = elementLayout(v);
+        const frame = d.kind === "hang" ? pt.hangDeg - 90 : pt.tangentDeg;
         return (
-          <g key={p.key} transform={`translate(${pt.x} ${pt.y}) rotate(${pt.tangentDeg})`}>
-            <g transform={`rotate(${inlineTurn(v)}) translate(${-v.length_mm / 2} ${-v.width_mm / 2})`}>
-              <Bead visual={v} pxPerMm={1} seed={p.key} />
-            </g>
+          <g key={p.key} transform={`translate(${pt.x} ${pt.y}) rotate(${frame})`}>
+            <StrandElement layout={d} pxPerMm={1} seed={p.key} />
           </g>
         );
       })}

@@ -23,19 +23,6 @@ export const isPendant = (v: BeadVisual | null | undefined) => {
 // placeholder standing in for the setting an undrilled stone still needs).
 export const hasBail = (v: BeadVisual) => pendantAttachment(v) !== "wire";
 
-/** A pendant's drawn geometry in millimetres, for the board's preview and the
- * design thumbnail alike: the stone's turn, whether it has a bail (and its
- * radius), where the stone's top sits below the string, and the stone's length
- * along the drop. `drop` is how far the pendant hangs below the string. */
-export function pendantGeometry(v: BeadVisual) {
-  const turn = stoneTurn(v);
-  const bail = hasBail(v);
-  const bailR = bail ? CABOCHON_BAIL_MM / 2 : 0;
-  const stoneTop = bail ? bailR * 1.6 : 0;
-  const stoneL = turn % 180 !== 0 ? v.length_mm : v.width_mm;
-  return { turn, bail, bailR, stoneTop, stoneL, drop: stoneTop + stoneL };
-}
-
 /** String taken up by a cabochon or pendant side-drilled across the top: the wire runs
  * through the stone, so its neighbours sit beside its top corners. That is
  * the stone's size across the drop, which depends on how it is turned (its
@@ -67,3 +54,36 @@ export const beadWidthMm = (m: { visual?: BeadVisual | null } | undefined) =>
   isPendant(m?.visual)
     ? CABOCHON_ADVANCE_MM
     : (crossways(m?.visual) ? lengthWithLoops(m?.visual) : m?.visual?.width_mm) ?? FALLBACK_BEAD_MM;
+
+/** Where a stone sits when it hangs from a real bail (GRA-61), at a given
+ * scale. The bail draws in its own length × width box with its loop at the
+ * top and its prongs pinching down to a point (see BeadSwatch's "bail"), so
+ * the loop sits on the string (its centre half a stroke below it) and the
+ * stone starts a little above the prongs' tip, where they grip it. Sizes are
+ * floored the way the bail's own drawing floors them. */
+export function bailHang(bail: BeadVisual, scale: number) {
+  const L = Math.max(1, bail.length_mm * scale);
+  const W = Math.max(1, bail.width_mm * scale);
+  // The loop's radius, as the bail's own drawing computes it.
+  const above = Math.max(0.8, Math.min(L * 0.42, W * 0.3));
+  return { L, W, above, stoneTop: Math.max(0, W * 0.8 - above) };
+}
+
+/** How far an element advances the strand, in mm, given the hardware its
+ * stone is mounted in or on (already resolved): the one measure every strand
+ * drawing and the pricing tab share. A stone in a bezel connector takes the
+ * connector's length; in any other bezel, its loop's width; on a bail, the
+ * bail's; anything else its own. */
+export function mountedAdvanceMm(
+  visual: BeadVisual | null | undefined,
+  setting?: BeadVisual | null,
+  bail?: BeadVisual | null
+): number {
+  if (setting) {
+    return pendantAttachment(setting) === "inline" ? beadLengthMm({ visual: setting }) : CABOCHON_ADVANCE_MM;
+  }
+  // A bail recorded with no real length would take no room and stack the
+  // pendant on its neighbour, so it falls back to the generic loop's width.
+  if (bail) return bail.length_mm >= 1 ? bail.length_mm : CABOCHON_ADVANCE_MM;
+  return beadLengthMm({ visual });
+}
