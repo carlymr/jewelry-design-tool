@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import {
   CAB_OUTLINES,
@@ -19,8 +19,13 @@ import {
 import { FIT_SLACK_MM } from "@/lib/bezel-fit";
 import { toCents } from "@/lib/lots";
 import {
+  contrastOf,
+  drawsPattern,
   draftHangs,
+  FINISHES,
   foldedField,
+  parseHex,
+  PATTERNS,
   shapeMenu,
   shapeMenuValue,
   type VisualDraft,
@@ -536,6 +541,210 @@ export function VisualFields({
         </label>
       )}
       {turnControl}
+    </div>
+  );
+}
+
+/** Colors offered as one-click starting points: stone neutrals first, then
+ * the common stone hues and the two metals. */
+const COLOR_PRESETS: { hex: string; name: string }[] = [
+  { hex: "#f4f1ea", name: "Off-white" },
+  { hex: "#e3d8c3", name: "Cream" },
+  { hex: "#b9b8b4", name: "Light gray" },
+  { hex: "#7f8083", name: "Gray" },
+  { hex: "#3b3c40", name: "Charcoal" },
+  { hex: "#141414", name: "Black" },
+  { hex: "#7a4e2d", name: "Brown" },
+  { hex: "#b3282d", name: "Red" },
+  { hex: "#d9762b", name: "Orange" },
+  { hex: "#e2c13d", name: "Yellow" },
+  { hex: "#3f8f5a", name: "Green" },
+  { hex: "#2f8f8f", name: "Teal" },
+  { hex: "#2f5fa8", name: "Blue" },
+  { hex: "#7a4fa3", name: "Purple" },
+  { hex: "#e08aa8", name: "Pink" },
+  { hex: "#c9a24a", name: "Gold" },
+  { hex: "#c4c7cc", name: "Silver" },
+];
+
+/** One color: the browser's picker on a swatch, and the hex beside it for
+ * pasting an exact value. The text is kept as typed and only reported once
+ * it is a whole color. */
+function ColorInput({
+  label,
+  value,
+  onChange,
+  busy,
+  unsetNote,
+}: {
+  label: string;
+  /** "#rrggbb", or "" when no color is set yet. */
+  value: string;
+  onChange: (hex: string) => void;
+  busy: boolean;
+  /** Shown in the hex field while no color is set. */
+  unsetNote?: string;
+}) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <div className="text-xs text-gray-600">
+      <span>{label}</span>
+      <span className="mt-1 flex items-center gap-2">
+        <span
+          className={`relative w-9 h-9 shrink-0 rounded-md border ${
+            value ? "border-gray-300" : "border-dashed border-gray-400"
+          } overflow-hidden focus-within:ring-2 focus-within:ring-purple-500`}
+          style={{ background: value || "repeating-linear-gradient(45deg,#f3f4f6 0 6px,#e5e7eb 6px 12px)" }}
+        >
+          <input
+            type="color"
+            value={value || "#888888"}
+            onChange={(e) => onChange(e.target.value)}
+            disabled={busy}
+            aria-label={`${label}: open the color picker`}
+            title="Pick a color"
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
+          />
+        </span>
+        <input
+          type="text"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            const hex = parseHex(e.target.value);
+            if (hex) onChange(hex);
+          }}
+          onBlur={() => setText(value)}
+          disabled={busy}
+          placeholder={unsetNote ?? "#rrggbb"}
+          spellCheck={false}
+          aria-label={`${label} as a hex code`}
+          className={`${fieldClass} font-mono`}
+        />
+      </span>
+    </div>
+  );
+}
+
+/** The piece's colors and surface: main color (picker, hex or a preset),
+ * pattern with its second color, finish and facets. Reports each field by
+ * name like VisualFields, so a color set by hand outranks a regenerated one.
+ * On a new material every field starts unset and comes from the name or
+ * photo unless it is set here. */
+export function ColorFields({
+  draft,
+  onChange,
+  busy,
+  note,
+}: {
+  draft: VisualDraft;
+  onChange: (patch: Partial<VisualDraft>, field: VisualField) => void;
+  busy: boolean;
+  /** A line under the main color (the detail modal's face-photo note). */
+  note?: ReactNode;
+}) {
+  const patterned = drawsPattern(draft.shape);
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <div className="col-span-2">
+        <ColorInput
+          label="Main color"
+          value={draft.color}
+          onChange={(hex) => onChange({ color: hex }, "color")}
+          busy={busy}
+          unsetNote="From the name"
+        />
+        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Common colors">
+          {COLOR_PRESETS.map((c) => {
+            const on = draft.color.toLowerCase() === c.hex;
+            return (
+              <button
+                key={c.hex}
+                type="button"
+                onClick={() => onChange({ color: c.hex }, "color")}
+                disabled={busy}
+                title={c.name}
+                aria-label={c.name}
+                aria-pressed={on}
+                className={`w-6 h-6 rounded-full border ${
+                  on ? "border-purple-600 ring-2 ring-purple-300" : "border-gray-300 hover:border-gray-500"
+                } disabled:opacity-50`}
+                style={{ background: c.hex }}
+              />
+            );
+          })}
+        </div>
+        {note && <p className="mt-1.5 text-[11px] text-gray-500">{note}</p>}
+      </div>
+      {patterned && (
+        <label className="block text-xs text-gray-600">
+          Pattern
+          <select
+            value={draft.pattern}
+            onChange={(e) => {
+              const pattern = e.target.value as VisualDraft["pattern"];
+              // A pattern needs a second color to draw with.
+              const needsSecond = pattern !== "" && pattern !== "solid" && !draft.color_secondary;
+              onChange(
+                needsSecond ? { pattern, color_secondary: contrastOf(draft.color) } : { pattern },
+                "pattern"
+              );
+            }}
+            disabled={busy}
+            className={`${fieldClass} mt-1 bg-white`}
+          >
+            {draft.pattern === "" && <option value="">From the name</option>}
+            {PATTERNS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {patterned &&
+        (draft.pattern !== "" && draft.pattern !== "solid" ? (
+          <ColorInput
+            label="Pattern color"
+            value={draft.color_secondary}
+            onChange={(hex) => onChange({ color_secondary: hex }, "pattern")}
+            busy={busy}
+          />
+        ) : (
+          <span />
+        ))}
+      <label className="block text-xs text-gray-600">
+        Finish
+        <select
+          value={draft.finish}
+          onChange={(e) => onChange({ finish: e.target.value as VisualDraft["finish"] }, "finish")}
+          disabled={busy}
+          className={`${fieldClass} mt-1 bg-white`}
+        >
+          {draft.finish === "" && <option value="">From the name</option>}
+          {FINISHES.map((f) => (
+            <option key={f.value} value={f.value}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {patterned && (
+        <label className="block text-xs text-gray-600">
+          Surface
+          <select
+            value={draft.faceted === null ? "" : draft.faceted ? "faceted" : "smooth"}
+            onChange={(e) => onChange({ faceted: e.target.value === "faceted" }, "faceted")}
+            disabled={busy}
+            className={`${fieldClass} mt-1 bg-white`}
+          >
+            {draft.faceted === null && <option value="">From the name</option>}
+            <option value="smooth">Smooth</option>
+            <option value="faceted">Faceted</option>
+          </select>
+        </label>
+      )}
     </div>
   );
 }

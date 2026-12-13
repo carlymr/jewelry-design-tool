@@ -6,6 +6,7 @@ import {
   CHAIN_STYLE_LABELS,
   COMPONENT_SHAPES,
   fmtMm,
+  colorFamilyOf,
   DEFAULT_ATTACHMENT,
   hangs,
   hangsBelow,
@@ -20,7 +21,7 @@ import {
 } from "./bead-visual";
 
 // The editable part of a material's visual, as form text: shape, size, drill
-// and outline. Shared by the material detail modal, the Add material modal
+// and outline, and its colors, pattern and finish. Shared by the material detail modal, the Add material modal
 // and specifying from a lot, so a photo's or the model's reading can be
 // corrected the same way everywhere. Pure; the fields are
 // components/MaterialFields.tsx.
@@ -44,7 +45,87 @@ export interface VisualDraft {
   recess_length_mm?: string;
   recess_width_mm?: string;
   recess_outline?: CabOutline | "";
+  /** Main color as "#rrggbb"; "" = not set (a new material, where it comes
+   * from the name or the photo). */
+  color: string;
+  /** Second color, for the pattern's marbling, speckles or bands; "" = none. */
+  color_secondary: string;
+  pattern: BeadVisual["pattern"] | "";
+  finish: BeadVisual["finish"] | "";
+  /** Null = not set. */
+  faceted: boolean | null;
 }
+
+export const FINISHES: { value: BeadVisual["finish"]; label: string }[] = [
+  { value: "glossy", label: "Glossy (polished)" },
+  { value: "matte", label: "Matte" },
+  { value: "metallic", label: "Metallic" },
+  { value: "pearl", label: "Pearl" },
+  { value: "transparent", label: "Transparent" },
+];
+export const PATTERNS: { value: BeadVisual["pattern"]; label: string }[] = [
+  { value: "solid", label: "Solid (one color)" },
+  { value: "marbled", label: "Marbled" },
+  { value: "speckled", label: "Speckled" },
+  { value: "banded", label: "Banded" },
+];
+
+/** Shapes drawn as open metal (chain, clasps, rings, settings): they take
+ * the main color and finish, but have no pattern or facets to draw. */
+export const drawsPattern = (shape: VisualShape) =>
+  (BEAD_SHAPES as readonly string[]).includes(shape) || shape === "cabochon" || shape === "pendant";
+
+const HEX = /^#[0-9a-f]{6}$/i;
+/** A typed color as stored ("#rrggbb", lower case), or null when it isn't one. */
+export const parseHex = (text: string): string | null => {
+  const t = text.trim();
+  const full = /^#?[0-9a-f]{6}$/i.test(t) ? t : /^#?[0-9a-f]{3}$/i.test(t) ? t.replace(/[0-9a-f]/gi, "$&$&") : null;
+  return full ? `#${full.replace("#", "").toLowerCase()}` : null;
+};
+
+/** A second color to start a pattern from when the piece has none: the main
+ * color, darker (or lighter when it is already dark). */
+export function contrastOf(hex: string): string {
+  const c = parseHex(hex) ?? "#888888";
+  const n = parseInt(c.slice(1), 16);
+  const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const light = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 > 90;
+  return (
+    "#" +
+    rgb
+      .map((v) => Math.round(light ? v * 0.55 : v + (255 - v) * 0.5))
+      .map((v) => v.toString(16).padStart(2, "0"))
+      .join("")
+  );
+}
+
+/** The color part of a draft as visual fields. A changed main color (or a
+ * change to or from metal) re-derives the color family, which the filters
+ * read: the stored one described the old color. */
+function colorsFromDraft(
+  base: BeadVisual,
+  d: VisualDraft,
+  fields: ReadonlySet<ColorField>
+): Partial<BeadVisual> {
+  const out: Partial<BeadVisual> = {};
+  if (fields.has("color") && HEX.test(d.color)) out.color = d.color.toLowerCase();
+  if (fields.has("pattern") && d.pattern) {
+    out.pattern = d.pattern;
+    out.color_secondary =
+      d.pattern === "solid" ? null : HEX.test(d.color_secondary) ? d.color_secondary.toLowerCase() : base.color_secondary;
+  }
+  if (fields.has("finish") && d.finish) out.finish = d.finish;
+  if (fields.has("faceted") && d.faceted !== null) out.faceted = d.faceted;
+  const color = out.color ?? base.color;
+  const finish = out.finish ?? base.finish;
+  const metalChanged = (finish === "metallic") !== (base.finish === "metallic");
+  if (color !== base.color.toLowerCase() || metalChanged) {
+    out.color_family = colorFamilyOf({ ...base, color, finish, color_family: null });
+  }
+  return out;
+}
+type ColorField = "color" | "pattern" | "finish" | "faceted";
+const ALL_COLOR_FIELDS: ReadonlySet<ColorField> = new Set(["color", "pattern", "finish", "faceted"]);
 
 /** A placed chain element is always a 1-inch segment: stock counting by the
  * inch depends on it. */
@@ -236,6 +317,11 @@ export function visualDraftOf(v: BeadVisual): VisualDraft {
     drill: v.drill ?? "",
     outline: v.outline ?? "",
     chain_style: v.chain_style ?? "",
+    color: v.color,
+    color_secondary: v.color_secondary ?? "",
+    pattern: v.pattern,
+    finish: v.finish,
+    faceted: v.faceted,
     ...(v.shape === "bezel"
       ? (() => {
           const r = recessOf(normalizeBezel(v));
@@ -311,11 +397,12 @@ function keepTurn(base: BeadVisual, next: BeadVisual): BeadVisual {
     : next;
 }
 
-/** `base` (colors, finish, pattern, turn) with everything in the draft
- * applied. Throws when the size isn't valid. */
+/** `base` (turn, and any color field the draft leaves unset) with everything
+ * in the draft applied. Throws when the size isn't valid. */
 export function visualFromDraft(base: BeadVisual, d: VisualDraft): BeadVisual {
   return keepTurn(base, settleShape({
     ...base,
+    ...colorsFromDraft(base, d, ALL_COLOR_FIELDS),
     shape: d.shape,
     ...parseDraftSize(d),
     drill: d.drill || null,
@@ -326,7 +413,37 @@ export function visualFromDraft(base: BeadVisual, d: VisualDraft): BeadVisual {
 }
 
 /** A field of the visual the owner can set by hand. */
-export type VisualField = "shape" | "size" | "drill" | "outline" | "style" | "recess";
+export type VisualField = "shape" | "size" | "drill" | "outline" | "style" | "recess" | ColorField;
+
+/** An empty draft, for a new material: only what the owner sets is used. */
+export const emptyVisualDraft = (): VisualDraft => ({
+  shape: "round",
+  length_mm: "",
+  width_mm: "",
+  drill: "",
+  outline: "",
+  chain_style: "",
+  color: "",
+  color_secondary: "",
+  pattern: "",
+  finish: "",
+  faceted: null,
+});
+
+/** What the draft would draw, for a live preview: `base` with the draft
+ * applied, leaving out a half-typed size or recess rather than failing. */
+export function previewVisual(base: BeadVisual, d: VisualDraft): BeadVisual {
+  try {
+    return visualFromDraft(base, d);
+  } catch {
+    const fields = new Set<VisualField>(["shape", "drill", "outline", "style", ...ALL_COLOR_FIELDS]);
+    try {
+      return applyDraftFields(base, d, fields);
+    } catch {
+      return base;
+    }
+  }
+}
 
 /** `base` (generated or stored) with only the fields the owner set taken
  * from the draft: what they typed outranks the model's guess, what they
@@ -340,6 +457,7 @@ export function applyDraftFields(
 ): BeadVisual {
   return keepTurn(base, settleShape({
     ...base,
+    ...colorsFromDraft(base, d, fields as ReadonlySet<ColorField>),
     ...(fields.has("shape") ? { shape: d.shape } : {}),
     ...(fields.has("size") && withSize ? parseDraftSize(d) : {}),
     ...(fields.has("drill") ? { drill: d.drill || null } : {}),
