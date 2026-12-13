@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, X } from "lucide-react";
 import BeadSwatch from "@/components/BeadSwatch";
 import PhotoVisualButton from "@/components/PhotoVisualButton";
@@ -28,10 +28,12 @@ import {
   applyDraftFields,
   draftHangs,
   parseDraftSize,
+  previewVisual,
   visualDraftOf,
   type VisualDraft,
 } from "@/lib/visual-draft";
 import {
+  ColorFields,
   fieldClass,
   LotToggle,
   parseStockDraft,
@@ -124,6 +126,19 @@ export function SourcePanel({
         </div>
       )}
     </div>
+  );
+}
+
+/** One titled group of the modal's fields. */
+function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section className="py-4 first:pt-0 last:pb-0 space-y-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{title}</h3>
+        {hint && <span className="text-[11px] text-gray-400 text-right">{hint}</span>}
+      </div>
+      {children}
+    </section>
   );
 }
 
@@ -361,6 +376,14 @@ export default function MaterialDetailModal({
     if (!regenTouched.current) setRegenVisual(value.trim() !== material.name);
   };
 
+  // What Save would draw: the stored visual with the form's edits so far.
+  const preview = useMemo(
+    () => (material.visual && look && !lot ? previewVisual(material.visual, look) : material.visual),
+    [material.visual, look, lot]
+  );
+  const face = faceUrlOf(material, faceUrls);
+  const showLook = !!look && !lot;
+
   const handleSave = async () => {
     setBusy(true);
     setError("");
@@ -427,7 +450,7 @@ export default function MaterialDetailModal({
     <div
       ref={dialogRef}
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Details for ${material.name}`}
@@ -447,30 +470,33 @@ export default function MaterialDetailModal({
         }
       }}
     >
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-5">
-        <div className="flex items-start justify-between gap-3 mb-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-12 flex justify-center shrink-0">
-              <BeadSwatch
-                visual={material.visual}
-                size={44}
-                seed={material.id}
-                face={faceUrlOf(material, faceUrls)}
-              />
+      {/* Header and footer stay put; only the fields scroll, so the preview
+          and Save are always in reach. */}
+      <div className={`bg-white rounded-xl shadow-xl w-full ${showLook ? "max-w-4xl" : "max-w-xl"} max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden`}>
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-gray-200 bg-gray-50">
+          <div className="flex items-center gap-4 min-w-0">
+            <span
+              className="w-20 h-20 shrink-0 rounded-lg bg-white border border-gray-200 flex items-center justify-center"
+              title={showLook ? "Preview of the look as edited" : undefined}
+            >
+              <BeadSwatch visual={preview} size={60} seed={material.id} face={face} />
             </span>
             <div className="min-w-0">
               <h2 className="text-base font-semibold text-gray-900 leading-snug">
                 {material.name}
               </h2>
-              {material.visual && (
-                <p className="text-xs text-gray-500">{formatSizeMm(material.visual)}</p>
+              <p className="text-xs text-gray-500">
+                {[stock.category, preview && formatSizeMm(preview)].filter(Boolean).join(" · ")}
+              </p>
+              {showLook && (
+                <p className="text-[11px] text-gray-400">The picture updates as you edit. Nothing is kept until Save.</p>
               )}
             </div>
           </div>
           <button
             onClick={onClose}
             disabled={busy}
-            className="p-1 text-gray-400 hover:text-gray-600 rounded shrink-0"
+            className="p-1 text-gray-400 hover:text-gray-600 rounded shrink-0 self-start"
             title="Close"
             aria-label="Close"
           >
@@ -478,128 +504,157 @@ export default function MaterialDetailModal({
           </button>
         </div>
 
-        <div className="space-y-3">
-          <label className="block text-xs text-gray-600">
-            Name
-            <span className="mt-1 flex items-center gap-1">
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => handleName(e.target.value)}
-                disabled={busy}
-                className={fieldClass}
-              />
-              {!lot && (
-                <PhotoVisualButton
-                  material={material}
-                  onUpdated={takePhotoPatch}
-                  onError={setError}
-                  used={used}
-                  className="p-2 text-gray-400 hover:text-purple-600 shrink-0"
+        {/* Two columns on a wide screen: what it is and where it came from
+            on the left, how it looks on the right. One column on a phone. */}
+        <div className={`flex-1 overflow-y-auto px-5 py-4 ${showLook ? "md:grid md:grid-cols-2 md:gap-x-8 md:items-start" : ""}`}>
+          <div className="divide-y divide-gray-100">
+          <Section title="Details">
+            <label className="block text-xs text-gray-600">
+              Name
+              <span className="mt-1 flex items-center gap-1">
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => handleName(e.target.value)}
+                  disabled={busy}
+                  className={fieldClass}
                 />
+                {!lot && (
+                  <PhotoVisualButton
+                    material={material}
+                    onUpdated={takePhotoPatch}
+                    onError={setError}
+                    used={used}
+                    className="p-2 text-gray-400 hover:text-purple-600 shrink-0"
+                  />
+                )}
+              </span>
+            </label>
+            {/* A lot is never drawn — what's specified out of it is. */}
+            {!lot && (
+              <label
+                className="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer"
+                title="Regenerates the swatch artwork from the corrected name. Anything you set by hand below is kept."
+              >
+                <input
+                  type="checkbox"
+                  checked={regenVisual}
+                  disabled={busy}
+                  onChange={(e) => {
+                    regenTouched.current = true;
+                    setRegenVisual(e.target.checked);
+                  }}
+                  className="rounded border-gray-300 text-purple-600 focus:ring-purple-500"
+                />
+                Refresh visual from name
+              </label>
+            )}
+            <StockFields draft={stock} onChange={setStockDraft} busy={busy} generic={generic} />
+            {!generic && (
+              <LotToggle
+                draft={stock}
+                onChange={setStockDraft}
+                busy={busy}
+                // A row can't be both a lot and something specified out of
+                // one, and un-lotting would orphan the items pointing here.
+                locked={
+                  material.lot_id
+                    ? "This material was specified out of a lot, so it can't be one itself"
+                    : material.is_lot && lotItems.length > 0
+                      ? `${lotItems.length} material${lotItems.length === 1 ? " was" : "s were"} specified from this lot — delete or re-link those first`
+                      : null
+                }
+              />
+            )}
+          </Section>
+
+          {(material.source || material.order_id || material.lot_id || isLot(material)) && (
+            <Section title={isLot(material) ? "Source and contents" : "Where it came from"}>
+              {(material.source || material.order_id || material.lot_id) && (
+                <SourcePanel material={material} order={order} lot={parentLot} onError={setError} />
               )}
-            </span>
-          </label>
-          {/* A lot is never drawn — what's specified out of it is. */}
-          {!lot && (
-          <label
-            className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer"
-            title="Regenerates the swatch artwork from the corrected name"
-          >
-            <input
-              type="checkbox"
-              checked={regenVisual}
-              disabled={busy}
-              onChange={(e) => {
-                regenTouched.current = true;
-                setRegenVisual(e.target.checked);
-              }}
-              className="rounded border-gray-300 text-purple-600 focus:ring-purple-500"
-            />
-            Refresh visual from name
-          </label>
+              {isLot(material) && <LotPanel lot={material} items={lotItems} />}
+            </Section>
+          )}
+          </div>
+
+          <div className="divide-y divide-gray-100 border-t border-gray-100 mt-4 pt-4 md:border-t-0 md:mt-0 md:pt-0">
+          {look && !lot && (
+            <Section title="Color and finish">
+              <ColorFields
+                draft={look}
+                onChange={setLookDraft}
+                busy={busy}
+                note={
+                  material.face_path && look.shape === "cabochon"
+                    ? "This stone is drawn from its face photo, so the color shows only where the photo doesn't (and in the color filter)."
+                    : null
+                }
+              />
+            </Section>
           )}
 
-          <StockFields draft={stock} onChange={setStockDraft} busy={busy} generic={generic} />
           {look && !lot && (
-            <VisualFields
-              draft={look}
-              category={stock.category}
-              onChange={setLookDraft}
-              busy={busy}
-              turnControl={
-                // Offered for the saved shape and attachment only: a change to
-                // either in the form isn't saved yet, and a change between
-                // hanging and inline resets the turn when it is.
-                material.visual &&
-                turns(material.visual) &&
-                look.shape === material.visual.shape &&
-                hangsBelow(material.visual) === draftHangs(look) && (
-                  <label className="block text-xs text-gray-600">
-                    Turned on the string
-                    <select
-                      value={stoneTurn(material.visual)}
-                      onChange={async (e) => {
-                        setBusy(true);
-                        setError("");
-                        try {
-                          await setCabochonTurn(material, Number(e.target.value) as StoneTurn);
-                          await onChanged();
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : "Couldn't save how the stone is turned");
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                      disabled={busy}
-                      className={`${fieldClass} mt-1 bg-white`}
-                    >
-                      {(hangsBelow(material.visual) ? HANGING_TURNS : INLINE_TURNS).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )
-              }
-            />
+            <Section title="Shape and size">
+              <VisualFields
+                draft={look}
+                category={stock.category}
+                onChange={setLookDraft}
+                busy={busy}
+                turnControl={
+                  // Offered for the saved shape and attachment only: a change to
+                  // either in the form isn't saved yet, and a change between
+                  // hanging and inline resets the turn when it is.
+                  material.visual &&
+                  turns(material.visual) &&
+                  look.shape === material.visual.shape &&
+                  hangsBelow(material.visual) === draftHangs(look) && (
+                    <label className="block text-xs text-gray-600">
+                      Turned on the string
+                      <select
+                        value={stoneTurn(material.visual)}
+                        onChange={async (e) => {
+                          setBusy(true);
+                          setError("");
+                          try {
+                            await setCabochonTurn(material, Number(e.target.value) as StoneTurn);
+                            await onChanged();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Couldn't save how the stone is turned");
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                        disabled={busy}
+                        className={`${fieldClass} mt-1 bg-white`}
+                      >
+                        {(hangsBelow(material.visual) ? HANGING_TURNS : INLINE_TURNS).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )
+                }
+              />
+            </Section>
           )}
 
           {material.visual?.shape === "cabochon" && (
-            <FacePhoto
-              material={material}
-              faceUrl={faceUrlOf(material, faceUrls)}
-              onChanged={onChanged}
-              onError={setError}
-            />
+            <Section title="Face photo">
+              <FacePhoto material={material} faceUrl={face} onChanged={onChanged} onError={setError} />
+            </Section>
           )}
 
-          {!generic && (
-            <LotToggle
-              draft={stock}
-              onChange={setStockDraft}
-              busy={busy}
-              // A row can't be both a lot and something specified out of
-              // one, and un-lotting would orphan the items pointing here.
-              locked={
-                material.lot_id
-                  ? "This material was specified out of a lot, so it can't be one itself"
-                  : material.is_lot && lotItems.length > 0
-                    ? `${lotItems.length} material${lotItems.length === 1 ? " was" : "s were"} specified from this lot — delete or re-link those first`
-                    : null
-              }
-            />
-          )}
+          </div>
+        </div>
 
-          {(material.source || material.order_id || material.lot_id) && (
-            <SourcePanel material={material} order={order} lot={parentLot} onError={setError} />
-          )}
-          {isLot(material) && <LotPanel lot={material} items={lotItems} />}
-
-          {error && <p className="text-sm text-red-600">{error}</p>}
-
-          <div className="flex justify-end gap-2 pt-1">
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-gray-200 bg-white">
+          <p role="alert" className="text-sm text-red-600 min-w-0">
+            {error}
+          </p>
+          <div className="flex gap-2 shrink-0">
             <button
               onClick={onClose}
               disabled={busy}

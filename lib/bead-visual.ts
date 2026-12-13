@@ -505,7 +505,11 @@ export function colorFamilyOf(visual: BeadVisual | null | undefined): ColorFamil
   }
   if (l < 0.12) return "black";
   if (l > 0.92 && s < 0.15) return "white";
-  if (s < 0.12) return "gray";
+  // HSL saturation runs high near white (an off-white reads as 30% saturated),
+  // so pale colors are judged by chroma: how far apart the channels really are.
+  const chroma = s * (1 - Math.abs(2 * l - 1));
+  if (l > 0.8 && chroma < 0.14) return "white";
+  if (s < 0.12 || chroma < 0.08) return "gray";
   if (h < 15 || h >= 345) return l < 0.3 ? "brown" : "red";
   if (h < 45) return l < 0.45 ? "brown" : "orange";
   if (h < 68) return "yellow";

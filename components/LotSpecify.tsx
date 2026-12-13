@@ -5,10 +5,11 @@ import { X } from "lucide-react";
 import { PhotoFillButton, PhotoFillSummary } from "@/components/PhotoReview";
 import { replaceMaterialFace, specifyFromLot, updateMaterial } from "@/lib/materials";
 import type { PhotoAnalysis } from "@/lib/photo-analysis";
-import { VisualFields } from "@/components/MaterialFields";
+import { ColorFields, VisualFields } from "@/components/MaterialFields";
 import {
   applyDraftFields,
   parseDraftSize,
+  emptyVisualDraft,
   visualDraftOf,
   visualFromDraft,
   type VisualDraft,
@@ -25,14 +26,7 @@ import { CATEGORIES, PLACEABLE_CATEGORIES, type Material } from "@/lib/types";
 
 const money = (n: number) => `$${n.toFixed(2)}`;
 
-const emptyLook = (): VisualDraft => ({
-  shape: "round",
-  length_mm: "",
-  width_mm: "",
-  drill: "",
-  outline: "",
-  chain_style: "",
-});
+const emptyLook = emptyVisualDraft;
 
 /** What a lot cost, how much of that its specified items have claimed, and
  * the items themselves. */
@@ -456,6 +450,7 @@ export default function LotSpecifyModal({ lot, items, onClose, onCreated, onErro
                 </p>
               )}
               <VisualFields draft={look} onChange={setLookDraft} busy={busy} category={form.category} />
+              <ColorFields draft={look} onChange={setLookDraft} busy={busy} />
             </>
           )}
 

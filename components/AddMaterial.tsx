@@ -9,6 +9,7 @@ import {
   parseStockDraft,
   StockFields,
   updateStock,
+  ColorFields,
   VisualFields,
   type StockDraft,
 } from "@/components/MaterialFields";
@@ -20,6 +21,7 @@ import { generateVisualForName } from "@/lib/visuals";
 import {
   applyDraftFields,
   parseDraftSize,
+  emptyVisualDraft,
   visualDraftOf,
   visualFromDraft,
   type VisualDraft,
@@ -43,14 +45,7 @@ const emptyStock = (): StockDraft => ({
 
 // Only the fields the owner touches are used when there's no photo; the
 // rest come from the visual generated from the name.
-const emptyLook = (): VisualDraft => ({
-  shape: "round",
-  length_mm: "",
-  width_mm: "",
-  drill: "",
-  outline: "",
-  chain_style: "",
-});
+const emptyLook = emptyVisualDraft;
 
 interface Props {
   onClose: () => void;
@@ -314,10 +309,11 @@ export default function AddMaterialModal({ onClose, onCreated, onError }: Props)
             <>
               {!photo && (
                 <p className="text-xs text-gray-500 -mb-1">
-                  Shape and size come from the name. Set any of them here to override it.
+                  Shape, size and color come from the name. Set any of them here to override it.
                 </p>
               )}
               <VisualFields draft={look} onChange={setLookDraft} busy={busy} category={stock.category} />
+              <ColorFields draft={look} onChange={setLookDraft} busy={busy} />
             </>
           )}
 
