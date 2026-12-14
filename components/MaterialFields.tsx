@@ -9,6 +9,8 @@ import {
   CHAIN_STYLE_LABELS,
   attachmentOptions,
   attachmentLabel,
+  connectorHasTop,
+  connectorUpright,
   drillHangs,
   fmtMm,
   hangsFromOptions,
@@ -634,6 +636,20 @@ export function VisualFields({
             </select>
           </label>
         )
+      )}
+      {connectorHasTop({ shape: draft.shape, outline: draft.outline || null }) && (
+        <label className="block text-xs text-gray-600 col-span-2">
+          Loops
+          <select
+            value={connectorUpright({ shape: draft.shape, outline: draft.outline || null, turn: draft.turn }) ? "sides" : "ends"}
+            onChange={(e) => onChange({ turn: e.target.value === "sides" ? 90 : 0 }, "drill")}
+            disabled={busy}
+            className={`${fieldClass} mt-1 bg-white`}
+          >
+            <option value="sides">One at each side (the shape sits upright on the string)</option>
+            <option value="ends">At its top and bottom (the shape lies along the string)</option>
+          </select>
+        </label>
       )}
       {turnControl}
     </div>

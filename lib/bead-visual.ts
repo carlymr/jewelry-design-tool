@@ -620,6 +620,23 @@ export function shapeClass(v: { shape: string; outline?: string | null }): Shape
   return "symmetric";
 }
 
+/** A connector whose outline has a top (a butterfly, heart, leaf, teardrop…),
+ * so where its two loops are is a real choice: at the shape's top and bottom,
+ * or one at each side. A symmetric one just swaps its two sizes. */
+export const connectorHasTop = (v: { shape: string; outline?: string | null } | null | undefined) =>
+  !!v && v.shape === "connector" && !!v.outline && (v.outline === "teardrop" || DIRECTIONAL_OUTLINES.has(v.outline));
+
+/** Whether a connector is strung upright: a loop at each side of its shape,
+ * the shape's top up, rather than a loop at its top and one at its bottom
+ * with the shape lying along the string. Stored as a quarter turn; unset
+ * means upright for a butterfly (its loops are on its wings) and lying for
+ * the rest. */
+export function connectorUpright(v: { shape: string; outline?: string | null; turn?: number | null } | null | undefined): boolean {
+  if (!v || !connectorHasTop(v)) return false;
+  if (typeof v.turn !== "number") return v.outline === "butterfly";
+  return Math.round(v.turn / 90) % 2 !== 0;
+}
+
 /** Shapes described by the Hole setting: beads, cabochons and pendants. */
 export const hasHoleSetting = (v: { shape: string } | null | undefined) =>
   !!v && (isBead(v) || v.shape === "cabochon" || v.shape === "pendant");

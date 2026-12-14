@@ -3,6 +3,7 @@
 import { memo, useId } from "react";
 import {
   connectorLoopMm,
+  connectorUpright,
   inlineTurn,
   pendantAttachment,
   stoneTurn,
@@ -691,7 +692,13 @@ function componentElement(
         const r = Math.min(Math.max(1.2, W * 0.14), L * 0.1);
         const sw = Math.max(0.7, Math.min(L, W) * 0.07);
         const bodyL = Math.max(1, L - r * 4);
-        const d = outlinePath(visual.outline, bodyL, W - sw, seededRandom(seed + "connector"));
+        // Strung upright, the shape is drawn with its top up between the two
+        // loops, which stay on the string.
+        const upright = connectorUpright(visual);
+        const bodyW = W - sw;
+        const d = upright
+          ? outlinePath(visual.outline, bodyW, bodyL, seededRandom(seed + "connector"))
+          : outlinePath(visual.outline, bodyL, bodyW, seededRandom(seed + "connector"));
         return (
           <g>
             {[r, L - r].map((cx) => (
@@ -707,7 +714,11 @@ function componentElement(
             ))}
             <path
               d={d}
-              transform={`translate(${r * 2}, ${sw / 2})`}
+              transform={
+                upright
+                  ? `translate(${r * 2 + bodyL / 2}, ${W / 2}) rotate(90) translate(${-bodyW / 2}, ${-bodyL / 2})`
+                  : `translate(${r * 2}, ${sw / 2})`
+              }
               fill={paint}
               fillOpacity={0.35}
               stroke={paint}

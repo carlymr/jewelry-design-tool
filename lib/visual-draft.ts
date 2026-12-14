@@ -7,6 +7,7 @@ import {
   COMPONENT_SHAPES,
   fmtMm,
   colorFamilyOf,
+  connectorHasTop,
   DEFAULT_ATTACHMENT,
   defaultAttachment,
   drillFor,
@@ -388,7 +389,7 @@ export function settleShape(v: BeadVisual): BeadVisual {
     ...v,
     drill: drillFor(v.shape, v.drill),
     outline: hasOutline(v) ? v.outline ?? null : null,
-    turn: turns(v) ? v.turn ?? null : null,
+    turn: turns(v) || connectorHasTop(v) ? v.turn ?? null : null,
     chain_style: v.shape === "chain" ? v.chain_style ?? null : null,
     recess_length_mm: bezel ? v.recess_length_mm ?? null : null,
     recess_width_mm: bezel ? v.recess_width_mm ?? null : null,
@@ -428,7 +429,8 @@ export function visualFromDraft(base: BeadVisual, d: VisualDraft): BeadVisual {
 
 /** Whether the draft's turn is to be used: the Hole and Hangs from choices
  * set it for beads, cabochons and pendants. */
-const draftSetsTurn = (d: VisualDraft) => d.turn !== undefined && hasHoleSetting(d);
+const draftSetsTurn = (d: VisualDraft) =>
+  d.turn !== undefined && (hasHoleSetting(d) || connectorHasTop({ shape: d.shape, outline: d.outline || null }));
 
 /** A field of the visual the owner can set by hand. */
 export type VisualField = "shape" | "size" | "drill" | "outline" | "style" | "recess" | ColorField;
