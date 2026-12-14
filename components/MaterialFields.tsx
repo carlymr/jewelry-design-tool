@@ -283,8 +283,11 @@ export function LotToggle({
   );
 }
 
-const TURN_HELP =
-  "Length and width of the shape as drawn (a teardrop's length runs from its point to its round end). Unturned, the length runs along the string, or up and down for a top-drilled bead, which hangs from it. For one drilled across its width, or pointing the other way, use Turned on the string in the material's details; turning it doesn't change these numbers.";
+// The sizes describe the piece itself, never its direction on the string:
+// each case is told only how its own piece sits.
+const SIZE_HELP = "Length is the long way (a teardrop's runs from its point to its round end) and width is across it.";
+const TURN_HELP = `${SIZE_HELP} This bead is drilled through its length, so the length runs along the string. If it is drilled across its width, or points the other way, use Turned on the string in the material's details; turning it doesn't change these numbers.`;
+const HANGING_BEAD_HELP = `${SIZE_HELP} This bead is top-drilled, so it hangs from the string with its length up and down. To point it another way, use Turned on the string in the material's details; turning it doesn't change these numbers.`;
 
 /** Field labels for the two axes, by what the shape stores in them. */
 function sizeLabels(shape: VisualShape): { length: string; width: string } {
@@ -469,7 +472,9 @@ export function VisualFields({
                     ? TURN_HELP
                     : "Length is the long axis, which hangs vertically."
               : turns(draft)
-                ? TURN_HELP
+                ? hangs
+                  ? HANGING_BEAD_HELP
+                  : TURN_HELP
                 : "“Along strand” is the direction the string passes through. If it is drawn turned the wrong way, swap the two."}
         </p>
       </div>
