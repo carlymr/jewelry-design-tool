@@ -145,6 +145,11 @@ export function makeSymmetric(
     : [...reflected(right), ...middle, ...right];
 }
 
-/** True when the two strands hold the same materials in the same order. */
-export const sameStrand = (a: DesignBead[], b: DesignBead[]) =>
-  a.length === b.length && a.every((x, i) => x.material_id === b[i].material_id);
+/** True when the two strands hold the same materials in the same order,
+ * and, for the elements `oneWay` picks out (shapes that look different
+ * reversed), facing the same way. */
+export const sameStrand = (a: DesignBead[], b: DesignBead[], oneWay?: (bead: DesignBead) => boolean) =>
+  a.length === b.length &&
+  a.every(
+    (x, i) => x.material_id === b[i].material_id && (!oneWay?.(x) || !!x.flip === !!b[i].flip)
+  );

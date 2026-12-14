@@ -58,6 +58,7 @@ import {
   sizeBucketOf,
   attachmentLabel,
   holeLabel,
+  looksOneWay,
   hangs,
   type BeadVisual,
 } from "@/lib/bead-visual";
@@ -991,12 +992,16 @@ export default function DesignBoard({
   const folds = useMemo(() => {
     const fold = (keep: Side) => {
       const next = makeSymmetric(beads, foldCenter, keep);
-      const ok = beads.length > 0 && next.length <= MAX_BEADS && !sameStrand(next, beads);
+      // A strand that is symmetric by material can still have one-way pieces
+      // (teardrops, chevrons) facing the same way on both sides: folding it
+      // flips them, so that counts as a change.
+      const oneWay = (b: DesignBead) => looksOneWay(materialById.get(b.material_id)?.visual);
+      const ok = beads.length > 0 && next.length <= MAX_BEADS && !sameStrand(next, beads, oneWay);
       return { next, ok };
     };
     return { left: fold("left"), right: fold("right") };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [beads, foldCenter.start, foldCenter.end]);
+  }, [beads, foldCenter.start, foldCenter.end, materialById]);
 
   // One-shot; works with mirror mode off too — it's how an asymmetric
   // strand gets into shape before mirroring from there. Afterwards the

@@ -637,6 +637,11 @@ export function connectorUpright(v: { shape: string; outline?: string | null; tu
   return Math.round(v.turn / 90) % 2 !== 0;
 }
 
+/** Whether a piece looks different reversed along the string, so its
+ * placement's Flip shows: a teardrop, a one-way outline, a chevron. */
+export const looksOneWay = (v: { shape: string; outline?: string | null } | null | undefined) =>
+  !!v && (v.shape === "arrow" || shapeClass(v) !== "symmetric" || connectorHasTop(v));
+
 /** Shapes described by the Hole setting: beads, cabochons and pendants. */
 export const hasHoleSetting = (v: { shape: string } | null | undefined) =>
   !!v && (isBead(v) || v.shape === "cabochon" || v.shape === "pendant");
