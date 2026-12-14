@@ -2124,7 +2124,13 @@ export default function DesignBoard({
                       ? attachmentLabel(visual.shape, visual.drill)
                       : "Drill type not recorded — set it in Inventory";
                 const fallbackName =
-                  visual.shape === "bezel" ? "Bezel setting" : visual.shape === "pendant" ? "Pendant" : "Cabochon";
+                  visual.shape === "bezel"
+                    ? "Bezel setting"
+                    : visual.shape === "pendant"
+                      ? "Pendant"
+                      : visual.shape === "cabochon"
+                        ? "Cabochon"
+                        : "Bead";
                 return (
                   <g
                     key={p.index}

@@ -8,7 +8,10 @@ import {
   fmtMm,
   colorFamilyOf,
   DEFAULT_ATTACHMENT,
+  defaultAttachment,
+  drillFor,
   hangs,
+  isBead,
   hangsBelow,
   hasOutline,
   normalizeBezel,
@@ -338,6 +341,7 @@ export function visualDraftOf(v: BeadVisual): VisualDraft {
 /** Whether a stone in this draft hangs and turns on the string, rather than
  * stringing through its hole (see turnsOnString in lib/bead-visual.ts). */
 export const draftHangs = (d: VisualDraft) => {
+  if (isBead(d)) return (drillFor(d.shape, d.drill || null) ?? defaultAttachment(d.shape)) === "top";
   if (!hangs(d)) return false;
   const attachment = d.drill || DEFAULT_ATTACHMENT[d.shape];
   return attachment !== "center" && attachment !== "both-ends";
@@ -369,12 +373,13 @@ export function parseDraftRecess(
 
 /** Make a visual's shape-dependent fields agree with its shape: drill and
  * turn only on hanging shapes, outline only on outlined shapes, link
- * style only on chain, and a chain element one inch long. */
+ * style only on chain, and a chain element one inch long. A bead keeps a
+ * drill only if it is one a bead offers (through or top-drilled). */
 export function settleShape(v: BeadVisual): BeadVisual {
   const bezel = v.shape === "bezel";
   const settled: BeadVisual = {
     ...v,
-    drill: hangs(v) ? v.drill ?? null : null,
+    drill: drillFor(v.shape, v.drill),
     outline: hasOutline(v) ? v.outline ?? null : null,
     turn: turns(v) ? v.turn ?? null : null,
     chain_style: v.shape === "chain" ? v.chain_style ?? null : null,

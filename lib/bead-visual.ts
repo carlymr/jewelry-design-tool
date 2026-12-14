@@ -76,6 +76,22 @@ export type DrillType = (typeof DRILL_TYPES)[number];
 export const HANGING_SHAPES: ReadonlySet<string> = new Set(["cabochon", "bezel", "pendant"]);
 export const hangs = (v: { shape: string } | null | undefined) => !!v && HANGING_SHAPES.has(v.shape);
 
+/** Whether a shape is a bead (`BEAD_SHAPES`), as against a component. */
+export const isBead = (v: { shape: string } | null | undefined) =>
+  !!v && (BEAD_SHAPES as readonly string[]).includes(v.shape);
+
+/** Shapes that record where they are drilled (`drill`): the hanging shapes,
+ * and beads, which are either drilled through or top-drilled. */
+export const carriesDrill = (v: { shape: string } | null | undefined) => hangs(v) || isBead(v);
+
+/** The drill choices a bead offers. A top-drilled bead (a briolette or drop,
+ * its hole across the top) hangs below the string like a pendant on the wire;
+ * any other strings through its hole. */
+export const BEAD_DRILL_OPTIONS: { value: DrillType; label: string }[] = [
+  { value: "center", label: "Drilled through (strings inline; turn it if drilled across the width)" },
+  { value: "top", label: "Top-drilled (hangs from the string)" },
+];
+
 /** The attachment choices each hanging shape offers, in menu order, with
  * their wording for that shape. */
 export const ATTACHMENT_OPTIONS: Record<string, { value: DrillType; label: string }[]> = {
@@ -108,12 +124,33 @@ export const DEFAULT_ATTACHMENT: Record<string, DrillType> = {
   cabochon: "none",
   bezel: "top",
   pendant: "front-back",
+  // Teardrop beads are almost always drilled across the point, so they dangle.
+  teardrop: "top",
 };
+
+/** The drill or attachment choices a shape offers, in menu order: none for a
+ * shape that carries no drill. */
+export function attachmentOptions(shape: string): { value: DrillType; label: string }[] {
+  return ATTACHMENT_OPTIONS[shape] ?? (isBead({ shape }) ? BEAD_DRILL_OPTIONS : []);
+}
+
+/** What an unrecorded drill means for a shape (see DEFAULT_ATTACHMENT): a
+ * bead other than a teardrop is drilled through. */
+export function defaultAttachment(shape: string): DrillType {
+  return DEFAULT_ATTACHMENT[shape] ?? (isBead({ shape }) ? "center" : "none");
+}
+
+/** A drill value kept only if the shape offers it, otherwise null: a value
+ * left over from another shape (a bead that was a cabochon) reads as unset. */
+export function drillFor(shape: string, drill: DrillType | null | undefined): DrillType | null {
+  return drill && attachmentOptions(shape).some((o) => o.value === drill) ? drill : null;
+}
 
 /** The wording for a shape's attachment, as its menu shows it. */
 export function attachmentLabel(shape: string, drill: DrillType | null | undefined): string {
-  const options = ATTACHMENT_OPTIONS[shape] ?? ATTACHMENT_OPTIONS.cabochon;
-  const value = drill ?? DEFAULT_ATTACHMENT[shape] ?? "none";
+  const offered = attachmentOptions(shape);
+  const options = offered.length ? offered : ATTACHMENT_OPTIONS.cabochon;
+  const value = drill ?? defaultAttachment(shape);
   return options.find((o) => o.value === value)?.label ?? options[0].label;
 }
 
@@ -202,12 +239,15 @@ export const hasOutline = (v: { shape: string } | null | undefined) =>
  * (so an unrecorded cabochon drill looks like "needs attention", not like a
  * confirmed hole), "wire" hangs with the wire through its top (a side drill,
  * or a bezel's own loop), "inline" links into the strand like a bead (drilled
- * through, or a hole or loop at each end). Null for anything else. */
+ * through, or a hole or loop at each end). A top-drilled bead is "wire" too;
+ * any other bead, and every component, is null: it strings as itself. */
 export type PendantAttachment = "bail" | "placeholder" | "wire" | "inline";
 export function pendantAttachment(
   v: BeadVisual | null | undefined
 ): PendantAttachment | null {
-  if (!v || !hangs(v)) return null;
+  if (!v) return null;
+  if (isBead(v)) return (drillFor(v.shape, v.drill) ?? defaultAttachment(v.shape)) === "top" ? "wire" : null;
+  if (!hangs(v)) return null;
   switch (v.drill ?? DEFAULT_ATTACHMENT[v.shape]) {
     case "center":
     case "both-ends":
@@ -230,7 +270,7 @@ export const BeadVisualSchema = z.object({
   length_mm: z
     .number()
     .describe(
-      "Size in mm along the stringing-hole axis — how far one element advances a strand. For an 8x4mm rondelle this is 4; for an 8mm round bead it is 8. Sellers write 'AxB mm' in either order, so decide by shape, not position: rondelles, heishi, arrow (chevron) beads, flower beads and seed beads are drilled through their thin dimension, so length_mm is the SMALLER number (a '1x3mm arrow' is length 1, width 3); tubes and bicones are drilled lengthwise, so length_mm is the larger. For 'chain' always use 25.4: one placed element represents a 1-inch segment."
+      "Size in mm along the stringing-hole axis — how far one element advances a strand. For an 8x4mm rondelle this is 4; for an 8mm round bead it is 8. A teardrop bead is the exception: its length_mm is always point to base (the larger number), wherever it is drilled. Sellers write 'AxB mm' in either order, so decide by shape, not position: rondelles, heishi, arrow (chevron) beads, flower beads and seed beads are drilled through their thin dimension, so length_mm is the SMALLER number (a '1x3mm arrow' is length 1, width 3); tubes and bicones are drilled lengthwise, so length_mm is the larger. For 'chain' always use 25.4: one placed element represents a 1-inch segment."
     ),
   width_mm: z
     .number()
@@ -267,7 +307,7 @@ export const BeadVisualSchema = z.object({
     .enum(DRILL_TYPES)
     .nullable()
     .describe(
-      "Cabochons, bezel settings and pendants only (null for everything else). How the piece attaches: 'none' = no hole or loop, needs a bezel setting or glue-on bail; 'front-back' = a hole through the face or a loop at the top, hangs from a pinch bail or jump ring; 'top' = side-drilled: a hole running side to side across the top edge, parallel to the face, so the wire passes straight through and the piece hangs below it (for a bezel setting: its own loop at the top, which the wire passes through); 'center' = drilled through the length (or across the middle), so it strings inline like a bead; 'both-ends' = a hole or loop at each end, so it links inline like a connector. Null when not stated: a cabochon is then taken as undrilled, a bezel as hanging from its own loop, and a pendant or charm as having a loop at the top."
+      "Cabochons, bezel settings, pendants and beads (null for components). For a bead only two values apply: 'top' = top-drilled, a hole across the top so it dangles below the string (briolettes, drops, anything described as top drilled or side drilled at the top), and 'center' = drilled through so it strings inline; leave a bead null unless the listing or photo says which (a teardrop bead is then taken as top-drilled, any other bead as drilled through). For the others, how the piece attaches: 'none' = no hole or loop, needs a bezel setting or glue-on bail; 'front-back' = a hole through the face or a loop at the top, hangs from a pinch bail or jump ring; 'top' = side-drilled: a hole running side to side across the top edge, parallel to the face, so the wire passes straight through and the piece hangs below it (for a bezel setting: its own loop at the top, which the wire passes through); 'center' = drilled through the length (or across the middle), so it strings inline like a bead; 'both-ends' = a hole or loop at each end, so it links inline like a connector. Null when not stated: a cabochon is then taken as undrilled, a bezel as hanging from its own loop, and a pendant or charm as having a loop at the top."
     ),
   outline: z
     .enum(CAB_OUTLINES)
@@ -303,7 +343,7 @@ export const BeadVisualSchema = z.object({
     .number()
     .nullable()
     .describe(
-      "Beads, cabochons, bezel settings and pendants (null for components). Degrees the piece is turned clockwise on the strand, in steps of 90: 0, 90, 180 or 270. Null means 90 (length up and down) for a piece that hangs, 0 (length along the string) for one that strings inline. Leave null; the owner sets it."
+      "Beads, cabochons, bezel settings and pendants (null for components). Degrees the piece is turned clockwise on the strand, in steps of 90: 0, 90, 180 or 270. Null means 90 (length up and down) for a piece that hangs (a top-drilled bead included), 0 (length along the string) for one that strings inline. Leave null; the owner sets it."
     ),
 });
 
@@ -331,12 +371,15 @@ export function stoneTurn(visual: BeadVisual, hanging?: boolean): StoneTurn {
  * shapes and every bead, so a teardrop, leaf or arrow can point any way and
  * a bead drilled across its width shows that. Components keep their drawn
  * orientation. */
-export const turns = (v: { shape: string } | null | undefined) =>
-  !!v && (hangs(v) || (BEAD_SHAPES as readonly string[]).includes(v.shape));
+export const turns = (v: { shape: string } | null | undefined) => hangs(v) || isBead(v);
 
-/** Whether a hanging-shape piece hangs below the string (from a bail, the
- * wire or a placeholder) rather than stringing inline. Beads never do. */
-export const hangsBelow = (v: BeadVisual) => hangs(v) && pendantAttachment(v) !== "inline";
+/** Whether a piece hangs below the string (from a bail, the wire or a
+ * placeholder) rather than stringing inline. Of the beads, only a top-drilled
+ * one does. */
+export const hangsBelow = (v: BeadVisual) => {
+  const attachment = pendantAttachment(v);
+  return attachment !== null && attachment !== "inline";
+};
 
 /** Diameter (mm) of each end loop of a bezel connector (a bezel with a loop
  * at each end), 0 for anything else. The loops sit outside the frame, so the

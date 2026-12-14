@@ -1,7 +1,7 @@
 import { Bead, settingBoxPx } from "@/components/BeadSwatch";
 import { inlineTurn, pendantAttachment, stoneTurn, type BeadVisual } from "@/lib/bead-visual";
 import type { FaceImage } from "@/lib/material-faces";
-import { bailHang, beadWidthMm, CABOCHON_BAIL_MM, hasBail, isPendant } from "@/lib/strand-spacing";
+import { bailHang, beadWidthMm, CABOCHON_BAIL_MM, hasBail, isPendant, topDrillInsetMm } from "@/lib/strand-spacing";
 
 // One element of a strand, drawn the same way wherever a strand is drawn: the
 // design board, the design thumbnail and the photo import's preview. The
@@ -52,7 +52,9 @@ export function elementLayout(visual: BeadVisual, mount: ElementMount = {}, scal
   // With no real hardware, a generic ring stands in for the bail.
   const ringR = !setting && !bail && hasBail(visual) ? (CABOCHON_BAIL_MM / 2) * scale : 0;
   const hang = bail ? bailHang(bail, scale) : null;
-  const stoneTop = hang ? hang.stoneTop : ringR * 1.6;
+  // A top-drilled bead has the string through its hole, a little below its top.
+  const inset = topDrillInsetMm(visual, stoneL / scale) * scale;
+  const stoneTop = hang ? hang.stoneTop : ringR > 0 ? ringR * 1.6 : -inset;
   return {
     kind: "hang" as const,
     visual,
@@ -66,7 +68,7 @@ export function elementLayout(visual: BeadVisual, mount: ElementMount = {}, scal
     unset: ringR > 0 && pendantAttachment(visual) === "placeholder",
     stoneTop,
     stoneL,
-    above: hang ? hang.above : ringR,
+    above: hang ? hang.above : Math.max(ringR, -stoneTop),
     width: Math.max(stoneW, hang?.L ?? 0),
     drop: stoneTop + stoneL,
   };

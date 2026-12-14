@@ -7,7 +7,8 @@ import {
   CAB_OUTLINE_LABELS,
   CHAIN_STYLES,
   CHAIN_STYLE_LABELS,
-  ATTACHMENT_OPTIONS,
+  attachmentOptions,
+  carriesDrill,
   attachmentLabel,
   hangs as isHangingShape,
   hasOutline,
@@ -283,7 +284,7 @@ export function LotToggle({
 }
 
 const TURN_HELP =
-  "Length and width of the shape as drawn (a teardrop's length runs from its point to its round end). Unturned, the length runs along the string. For one drilled across its width, or pointing the other way, use Turned on the string in the material's details; turning it doesn't change these numbers.";
+  "Length and width of the shape as drawn (a teardrop's length runs from its point to its round end). Unturned, the length runs along the string, or up and down for a top-drilled bead, which hangs from it. For one drilled across its width, or pointing the other way, use Turned on the string in the material's details; turning it doesn't change these numbers.";
 
 /** Field labels for the two axes, by what the shape stores in them. */
 function sizeLabels(shape: VisualShape): { length: string; width: string } {
@@ -520,11 +521,11 @@ export function VisualFields({
           </p>
         </div>
       )}
-      {isHangingShape(draft) && (
+      {carriesDrill(draft) && (
         <label className="block text-xs text-gray-600">
-          {draft.shape === "cabochon" ? "Drill" : "How it attaches"}
+          {isHangingShape(draft) && draft.shape !== "cabochon" ? "How it attaches" : "Drill"}
           <select
-            value={draft.drill}
+            value={attachmentOptions(draft.shape).some((o) => o.value === draft.drill) ? draft.drill : ""}
             onChange={(e) => onChange({ drill: e.target.value as DrillType | "" }, "drill")}
             disabled={busy}
             className={`${fieldClass} mt-1 bg-white`}
@@ -532,7 +533,7 @@ export function VisualFields({
             <option value="">
               Not recorded ({attachmentLabel(draft.shape, null).replace(/ \(.*\)$/, "").toLowerCase()})
             </option>
-            {(ATTACHMENT_OPTIONS[draft.shape] ?? []).map((o) => (
+            {attachmentOptions(draft.shape).map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
