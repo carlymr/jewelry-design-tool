@@ -41,11 +41,12 @@ export function elementLayout(visual: BeadVisual, mount: ElementMount = {}, scal
   }
   // A set stone's box is its bezel's frame.
   const box = setting
-    ? settingBoxPx(setting, scale, visual)
+    ? settingBoxPx(setting, scale)
     : { L: visual.length_mm * scale, W: visual.width_mm * scale };
-  // The stone is turned as its stored turn says; a quarter or three-quarter
-  // turn puts its length along the drop, otherwise its width.
-  const turn = stoneTurn(visual, true);
+  // The piece is turned as its stored turn says (a set stone goes where its
+  // bezel does); a quarter or three-quarter turn puts its length along the
+  // drop, otherwise its width.
+  const turn = stoneTurn(setting ?? visual, true);
   const vertical = turn % 180 !== 0;
   const stoneL = vertical ? box.L : box.W;
   const stoneW = vertical ? box.W : box.L;
@@ -108,7 +109,12 @@ export function StrandElement({
       </g>
     );
   }
-  const faceImage: FaceImage | null = face ? { href: face, rotation: -d.turn } : null;
+  // A set stone's photo stays fixed to the stone, which lies in its bezel's
+  // recess however the bezel is turned (`Bead` turns the stone itself).
+  const set = d.kind === "inline" ? d.link : d.setting;
+  const faceImage: FaceImage | null = face
+    ? { href: face, rotation: -(set ? stoneTurn(d.visual, true) : d.turn) }
+    : null;
   if (d.kind === "inline") {
     return (
       <g
