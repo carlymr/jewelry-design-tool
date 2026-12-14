@@ -2,8 +2,8 @@ import { z } from "zod";
 
 // Render-ready visual spec for a bead, generated once by Claude (from the
 // receipt's product photos, a user-uploaded close-up, or the material name)
-// and stored in materials.visual. BeadSwatch renders it; the three API
-// routes (process-receipt, generate-visuals, analyze-photo) share this
+// and stored in materials.visual. BeadSwatch renders it; the four API
+// routes (process-receipt, generate-visuals, analyze-photo, identify-piece) share this
 // schema so specs are identical regardless of provenance.
 
 export const COLOR_FAMILIES = [
