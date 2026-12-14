@@ -23,6 +23,8 @@ export interface ThumbElement {
   setting?: BeadVisual | null;
   /** The bail the piece hangs from, already resolved (`resolveBail`). */
   bail?: BeadVisual | null;
+  /** The placement is reversed along the string (`DesignBead.flip`). */
+  flip?: boolean;
 }
 
 /** Elements in the crop. Odd, so the anchor sits in the middle. */
@@ -61,7 +63,7 @@ function ThumbnailStrand({
     const advance = mountedAdvanceMm(e.visual, e.setting, e.bail);
     // An unset element keeps its place, drawn as nothing.
     const layout = e.visual ? elementLayout(e.visual, e) : null;
-    const item = { layout, i, cx: x + advance / 2, face: faces[i] };
+    const item = { layout, i, cx: x + advance / 2, face: faces[i], flip: !!e.flip };
     x += advance;
     return item;
   });
@@ -88,10 +90,10 @@ function ThumbnailStrand({
     >
       <rect x={left - PAD_MM} y={top} width={width} height={height} fill="#ffffff" />
       <line x1={0} y1={0} x2={total} y2={0} stroke="#a8a29e" strokeWidth={0.6} />
-      {items.map(({ layout, i, cx, face }) =>
+      {items.map(({ layout, i, cx, face, flip }) =>
         layout ? (
           <g key={i} transform={`translate(${cx} 0)`}>
-            <StrandElement layout={layout} pxPerMm={1} seed={`thumb-${i}`} face={face} />
+            <StrandElement layout={layout} pxPerMm={1} seed={`thumb-${i}`} face={face} flip={flip} />
           </g>
         ) : null
       )}

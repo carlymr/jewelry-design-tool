@@ -1,4 +1,4 @@
-import { connectorLoopMm, inlineTurn, pendantAttachment, stoneTurn, type BeadVisual } from "./bead-visual";
+import { connectorLoopMm, inlineTurn, isBead, pendantAttachment, stoneTurn, type BeadVisual } from "./bead-visual";
 
 // How far each element advances the strand, shared by the design board and
 // the photo import's preview so both place elements the same way.
@@ -14,7 +14,8 @@ export const FALLBACK_BEAD_MM = 6;
 export const CABOCHON_ADVANCE_MM = 6;
 export const CABOCHON_BAIL_MM = 4;
 
-// Cabochons (unless center-drilled) and bezel settings hang below the string.
+// Cabochons (unless center-drilled), bezel settings and top-drilled beads
+// hang below the string.
 export const isPendant = (v: BeadVisual | null | undefined) => {
   const a = pendantAttachment(v);
   return a !== null && a !== "inline";
@@ -32,9 +33,30 @@ export const hasBail = (v: BeadVisual) => pendantAttachment(v) !== "wire";
  * Null for anything else. */
 export function sideDrilledAcrossMm(v: BeadVisual | null | undefined): number | null {
   // A bezel's "wire" is its own loop, which takes no more than a ring would.
-  if ((v?.shape !== "cabochon" && v?.shape !== "pendant") || pendantAttachment(v) !== "wire") return null;
-  const across = stoneTurn(v) % 180 !== 0 ? v.width_mm : v.length_mm;
-  return across > 0 ? across : CABOCHON_ADVANCE_MM;
+  if (!v || v.shape === "bezel" || pendantAttachment(v) !== "wire") return null;
+  const turn = stoneTurn(v);
+  const across = turn % 180 !== 0 ? v.width_mm : v.length_mm;
+  if (!(across > 0)) return CABOCHON_ADVANCE_MM;
+  // A teardrop bead hanging point up is drilled across the point, where it is
+  // much narrower than its belly.
+  if (v.shape === "teardrop" && turn === 90) return Math.max(TOP_DRILL_MIN_MM, across * TEARDROP_POINT_ACROSS);
+  return across;
+}
+
+// A top-drilled teardrop bead: how wide it is at its hole, as a share of its
+// full width (the drawn teardrop is about that wide an eighth of the way down
+// from the point), and the least string any such bead takes.
+export const TEARDROP_POINT_ACROSS = 0.3;
+export const TOP_DRILL_MIN_MM = 1.5;
+
+/** How far below its top a top-drilled bead's hole is, in mm: the bead is
+ * drawn that much above the string, so the string passes through it rather
+ * than touching its tip. Zero for anything else (a side-drilled cabochon has
+ * always been drawn with its top edge on the string). `dropMm` is the bead's
+ * size down the drop. */
+export function topDrillInsetMm(v: BeadVisual | null | undefined, dropMm: number): number {
+  if (!v || !isBead(v) || pendantAttachment(v) !== "wire") return 0;
+  return Math.min(3, dropMm * 0.12);
 }
 
 // A stone or pendant that strings inline and is turned a quarter turn
