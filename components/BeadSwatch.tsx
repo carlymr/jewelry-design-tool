@@ -12,11 +12,11 @@ import {
   type CabOutline,
   type ChainStyle,
   normalizeBezel,
-  recessOf,
+  recessPlacement,
+  stoneInRecess,
   DEFAULT_WAY_UP,
   type WayUp,
 } from "@/lib/bead-visual";
-import { alignedOuterMm, alignedRecessMm } from "@/lib/bezel-fit";
 import type { FaceImage } from "@/lib/material-faces";
 
 // Renders a bead from its stored visual spec. `Bead` is an SVG <g> at the
@@ -345,44 +345,39 @@ function shapeElement(visual: BeadVisual, L: number, W: number, rand: () => numb
  * rather than hanging below it. */
 const linksInline = (bezel: BeadVisual) => pendantAttachment(bezel) === "inline";
 
-/** Box (px) a cabochon-in-bezel pendant occupies: the setting's outer
- * size, turned so its recess lines up with `stone`'s long axis (a fit is
- * judged long-to-long, so the bezel may have been recorded the other way
- * round). Local axes match `Bead`: L along the strand, W across. */
-export function settingBoxPx(
-  setting: BeadVisual,
-  pxPerMm: number,
-  stone: BeadVisual
-): { L: number; W: number } {
+/** Pixel size of a cabochon framed in `setting`: the bezel's own outer
+ * size. The piece keeps its own shape and turn; the stone is laid in its
+ * recess (`stoneInRecess`). Local axes match `Bead`: L along the strand, W
+ * across. */
+export function settingBoxPx(setting: BeadVisual, pxPerMm: number): { L: number; W: number } {
   const bezel = normalizeBezel(setting);
-  // A bezel connector keeps its own axes: its loops are on its length, which
-  // runs along the string, and the stone is turned to lie in the recess.
-  const outer = linksInline(bezel) ? bezel : alignedOuterMm(bezel, stone);
-  return { L: outer.length_mm * pxPerMm, W: outer.width_mm * pxPerMm };
+  return { L: bezel.length_mm * pxPerMm, W: bezel.width_mm * pxPerMm };
 }
 
-/** A bezel setting filling a boxL×boxW box: the piece in its outer outline
- * as solid metal, with the recess (recessL×recessW, its own outline)
- * centered in it as a darker well behind a thin lip. A set stone is drawn
- * over the well. */
-function bezelFrame(
-  outerOutline: CabOutline | null | undefined,
-  recessOutline: CabOutline | null | undefined,
-  boxL: number,
-  boxW: number,
-  recessL: number,
-  recessW: number,
-  paint: string,
-  seed: string,
-  way?: WayUp | null
-) {
-  const outer = outlinePath(outerOutline ?? recessOutline, boxL, boxW, seededRandom(seed + "bezel"), way);
-  const well = outlinePath(recessOutline, recessL, recessW, seededRandom(seed + "recess"), way);
-  const lip = Math.max(0.4, Math.min(recessL, recessW) * 0.04);
+/** A bezel setting (normalized) filling its L×W box: the piece in its outer
+ * outline as solid metal, with the recess centred in it, sitting the way
+ * `recessPlacement` says, as a darker well behind a thin lip. A set stone is
+ * drawn over the well. */
+function bezelFrame(v: BeadVisual, L: number, W: number, paint: string, seed: string) {
+  const scale = L / v.length_mm;
+  const place = recessPlacement(v);
+  const rl = place.length_mm * scale;
+  const rw = place.width_mm * scale;
+  const centred = (l: number, w: number) =>
+    `translate(${L / 2}, ${W / 2}) rotate(${place.rot}) translate(${-l / 2}, ${-w / 2})`;
+  // A plain cup (no outer shape of its own) is the recess's shape, sitting
+  // the way the recess does.
+  const quarter = place.rot % 180 !== 0;
+  const [ol, ow] = v.outline || !quarter ? [L, W] : [W, L];
+  const outer = v.outline
+    ? outlinePath(v.outline, L, W, seededRandom(seed + "bezel"), v.way_up)
+    : outlinePath(place.outline, ol, ow, seededRandom(seed + "bezel"), place.way);
+  const well = outlinePath(place.outline, rl, rw, seededRandom(seed + "recess"), place.way);
+  const lip = Math.max(0.4, Math.min(rl, rw) * 0.04);
   return (
     <g>
-      <path d={outer} fill={paint} />
-      <g transform={`translate(${(boxL - recessL) / 2}, ${(boxW - recessW) / 2})`}>
+      <path d={outer} fill={paint} transform={v.outline ? undefined : centred(ol, ow)} />
+      <g transform={centred(rl, rw)}>
         <path d={well} fill="rgba(0,0,0,0.32)" />
         <path d={well} fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth={lip} />
       </g>
@@ -620,29 +615,24 @@ function componentElement(
       );
     }
     case "bezel": {
-      // Empty setting in its own L×W box (the whole piece), the recess
-      // turned to lie the same way as the piece.
+      // Empty setting in its own L×W box (the whole piece).
       const v = normalizeBezel(visual);
-      const recess = recessOf(v);
-      const scale = L / v.length_mm;
-      const along = recess.length_mm >= recess.width_mm === v.length_mm >= v.width_mm;
-      const [rl, rw] = along ? [recess.length_mm, recess.width_mm] : [recess.width_mm, recess.length_mm];
       if (v.drill === "both-ends") {
         // A bezel connector: the frame at full size, with a loop outside
         // each end (connectorLoopMm), drawn past the box's ends; the strand
         // leaves room for them.
-        const r = (connectorLoopMm(v) * scale) / 2;
+        const r = (connectorLoopMm(v) * (L / v.length_mm)) / 2;
         const sw = Math.max(0.6, r * 0.45);
         return (
           <g>
             {[-r * 0.9, L + r * 0.9].map((cx) => (
               <circle key={cx} cx={cx} cy={W / 2} r={Math.max(0.4, r - sw / 2)} fill="none" stroke={paint} strokeWidth={sw} />
             ))}
-            {bezelFrame(v.outline, recess.outline, L, W, rl * scale, rw * scale, paint, seed, v.way_up)}
+            {bezelFrame(v, L, W, paint, seed)}
           </g>
         );
       }
-      return bezelFrame(v.outline, recess.outline, L, W, rl * scale, rw * scale, paint, seed, v.way_up);
+      return bezelFrame(v, L, W, paint, seed);
     }
     case "bail": {
       // Pinch bail: a loop on top with two prongs pinching down to a point.
@@ -848,57 +838,21 @@ export const Bead = memo(function Bead({ visual, pxPerMm, seed = "bead", setting
   const faceImage = visual.shape === "cabochon" ? face ?? null : null;
 
   if (setting && visual.shape === "cabochon" && setting.shape === "bezel") {
-    // Stone in its setting: the piece drawn at its outer size, with the
-    // stone centered in the recess (a fitting recess is at most slightly
-    // larger than the stone).
+    // Stone in its setting: the piece drawn at its outer size in its own
+    // axes, with the stone centred in the recess (a fitting recess is at
+    // most slightly larger than the stone) and sitting the way the recess
+    // does: a hexagon in a flat-topped recess is flat-topped, whatever its
+    // own row says. A bezel connector draws its end loops too.
     const bezel = normalizeBezel(setting);
-    const box = settingBoxPx(bezel, pxPerMm, visual);
-    const recess = alignedRecessMm(bezel, visual);
+    const box = settingBoxPx(bezel, pxPerMm);
+    const sit = stoneInRecess(bezel, visual);
     const metalId = `bs-${uid}`;
-    // The stone sits the way its setting does: a hexagon in a flat-topped
-    // recess is flat-topped, whatever its own row says.
-    const stone = { ...visual, way_up: bezel.way_up ?? null };
-    if (linksInline(bezel)) {
-      // A bezel connector: drawn as the empty connector (frame between a
-      // loop at each end, in its own axes), the stone centered in its recess
-      // and turned a quarter when its long axis lies across the piece's.
-      const own = recessOf(bezel);
-      const recessAlong =
-        own.length_mm >= own.width_mm === bezel.length_mm >= bezel.width_mm
-          ? own.length_mm >= own.width_mm
-          : own.length_mm < own.width_mm;
-      const quarter = visual.length_mm >= visual.width_mm !== recessAlong;
-      return (
-        <g>
-          <defs>{finishGradient(metalId, setting)}</defs>
-          {componentElement(bezel, box.L, box.W, `url(#${metalId})`, seed)}
-          <g transform={`translate(${box.L / 2}, ${box.W / 2}) rotate(${quarter ? 90 : 0}) translate(${-L / 2}, ${-W / 2})`}>
-            <Bead
-              visual={stone}
-              pxPerMm={pxPerMm}
-              seed={seed}
-              face={face && quarter ? { ...face, rotation: face.rotation - 90 } : face}
-            />
-          </g>
-        </g>
-      );
-    }
     return (
       <g>
         <defs>{finishGradient(metalId, setting)}</defs>
-        {bezelFrame(
-          bezel.outline,
-          recessOf(bezel).outline,
-          box.L,
-          box.W,
-          recess.length_mm * pxPerMm,
-          recess.width_mm * pxPerMm,
-          `url(#${metalId})`,
-          seed,
-          bezel.way_up
-        )}
-        <g transform={`translate(${(box.L - L) / 2}, ${(box.W - W) / 2})`}>
-          <Bead visual={stone} pxPerMm={pxPerMm} seed={seed} face={face} />
+        {componentElement(bezel, box.L, box.W, `url(#${metalId})`, seed)}
+        <g transform={`translate(${box.L / 2}, ${box.W / 2}) rotate(${sit.rot}) translate(${-L / 2}, ${-W / 2})`}>
+          <Bead visual={{ ...visual, way_up: sit.way }} pxPerMm={pxPerMm} seed={seed} face={face} />
         </g>
       </g>
     );
@@ -1146,22 +1100,24 @@ export default function BeadSwatch({
   // A bezel connector's end loops sit outside its box, so they count too.
   const loopMm = connectorLoopMm(composed ?? visual);
   const extentMm = composed
-    ? Math.max(settingBoxPx(composed, 1, visual).L + 2 * loopMm, settingBoxPx(composed, 1, visual).W, 1)
+    ? Math.max(settingBoxPx(composed, 1).L + 2 * loopMm, settingBoxPx(composed, 1).W, 1)
     : Math.max(visual.length_mm + 2 * loopMm, visual.width_mm, 1);
   const pxPerMm = size / extentMm;
   const box = composed
-    ? settingBoxPx(composed, pxPerMm, visual)
+    ? settingBoxPx(composed, pxPerMm)
     : { L: visual.length_mm * pxPerMm, W: visual.width_mm * pxPerMm };
   // A hanging cabochon is drawn turned as the board places it, so the preview
   // matches the strand. A quarter or three-quarter turn swaps the footprint's
   // width and height. The face photo is turned back by the same amount.
-  // A stone set in a bezel connector is turned as the connector is.
-  const turn =
-    composed && linksInline(composed)
+  // A set stone is turned as its bezel is, and its photo stays fixed to it.
+  const turn = composed
+    ? linksInline(composed)
       ? inlineTurn(composed)
-      : turnsOnString(visual, composed)
-        ? stoneTurn(visual, composed ? true : undefined)
-        : 0;
+      : stoneTurn(composed, true)
+    : turnsOnString(visual, composed)
+      ? stoneTurn(visual)
+      : 0;
+  const faceTurn = composed ? stoneTurn(visual, true) : turn;
   const swapped = turn % 180 !== 0;
   const footL = box.L + 2 * loopMm * pxPerMm;
   const w = Math.max(2, swapped ? box.W : footL);
@@ -1182,7 +1138,7 @@ export default function BeadSwatch({
           pxPerMm={pxPerMm}
           seed={seed}
           setting={composed}
-          face={face ? { ...face, rotation: face.rotation - turn } : null}
+          face={face ? { ...face, rotation: face.rotation - faceTurn } : null}
         />
       </g>
     </svg>

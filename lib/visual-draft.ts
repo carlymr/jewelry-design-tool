@@ -20,6 +20,9 @@ import {
   pointedOutline,
   turns,
   recessOf,
+  recessSitsClass,
+  recessWayUp,
+  type RecessSits,
   type BeadVisual,
   type WayUp,
   type CabOutline,
@@ -60,6 +63,9 @@ export interface VisualDraft {
   recess_length_mm?: string;
   recess_width_mm?: string;
   recess_outline?: CabOutline | "";
+  /** How the recess sits in the piece, apart from the piece's own shape. */
+  recess_way_up?: WayUp | "";
+  recess_sits?: RecessSits | "";
   /** Main color as "#rrggbb"; "" = not set (a new material, where it comes
    * from the name or the photo). */
   color: string;
@@ -341,11 +347,15 @@ export function visualDraftOf(v: BeadVisual): VisualDraft {
     faceted: v.faceted,
     ...(v.shape === "bezel"
       ? (() => {
-          const r = recessOf(normalizeBezel(v));
+          const b = normalizeBezel(v);
+          const r = recessOf(b);
           return {
             recess_length_mm: mmText(r.length_mm),
             recess_width_mm: mmText(r.width_mm),
             recess_outline: r.outline ?? "",
+            recess_way_up: recessWayUp(b) ?? "",
+            // Only a choice the owner made is kept; unset follows the piece.
+            recess_sits: v.recess_sits ?? "",
           };
         })()
       : {}),
@@ -375,14 +385,23 @@ export function parseDraftSize(d: VisualDraft): { length_mm: number; width_mm: n
 /** A bezel's typed recess, or an error; nothing for other shapes. */
 export function parseDraftRecess(
   d: VisualDraft
-): Pick<BeadVisual, "recess_length_mm" | "recess_width_mm" | "recess_outline"> | Record<string, never> {
+):
+  | (Pick<BeadVisual, "recess_length_mm" | "recess_width_mm" | "recess_outline"> &
+      Partial<Pick<BeadVisual, "recess_way_up" | "recess_sits">>)
+  | Record<string, never> {
   if (d.shape !== "bezel") return {};
   const recess_length_mm = parseFloat(d.recess_length_mm ?? "");
   const recess_width_mm = parseFloat(d.recess_width_mm ?? "");
   if (!(recess_length_mm > 0) || !(recess_width_mm > 0)) {
     throw new Error("Enter the recess size: the stone the setting fits, in millimeters");
   }
-  return { recess_length_mm, recess_width_mm, recess_outline: d.recess_outline || null };
+  return {
+    recess_length_mm,
+    recess_width_mm,
+    recess_outline: d.recess_outline || null,
+    ...(d.recess_way_up !== undefined ? { recess_way_up: d.recess_way_up || null } : {}),
+    ...(d.recess_sits !== undefined ? { recess_sits: d.recess_sits || null } : {}),
+  };
 }
 
 /** Make a visual's shape-dependent fields agree with its shape: drill and
@@ -402,10 +421,22 @@ export function settleShape(v: BeadVisual): BeadVisual {
     recess_length_mm: bezel ? v.recess_length_mm ?? null : null,
     recess_width_mm: bezel ? v.recess_width_mm ?? null : null,
     recess_outline: bezel ? v.recess_outline ?? null : null,
+    // The recess's own way up, when the piece around it has its own shape; a
+    // row from before it existed carries it in way_up.
+    recess_way_up:
+      bezel && v.outline && recessWayUp(v) ? v.recess_way_up ?? v.way_up ?? null : null,
+    recess_sits: bezel && sitsBelongs(v) ? v.recess_sits ?? null : null,
     ...(v.shape === "chain" ? { length_mm: CHAIN_ELEMENT_MM } : {}),
   };
   // A bezel always has its recess and an outer size around it.
   return normalizeBezel(settled);
+}
+
+/** Whether a stored `recess_sits` is a choice its recess outline offers. */
+function sitsBelongs(v: BeadVisual): boolean {
+  const cls = recessSitsClass(v.recess_outline || v.outline);
+  if (!v.recess_sits || !cls) return false;
+  return v.recess_sits.startsWith("point-") === (cls === "point");
 }
 
 /** A turn means something different for a piece that hangs (90 is length up
