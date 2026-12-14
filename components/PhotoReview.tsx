@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, RefreshCw, X } from "lucide-react";
 import BeadSwatch from "@/components/BeadSwatch";
-import { CAB_OUTLINE_LABELS, hasOutline, type BeadVisual } from "@/lib/bead-visual";
+import { CAB_OUTLINE_LABELS, hasOutline, wayUp, type BeadVisual } from "@/lib/bead-visual";
 import {
   mergePhotoVisual,
   SIZE_BASIS_LABELS,
@@ -28,6 +28,13 @@ const outlineKey = (v: BeadVisual | null | undefined) =>
   v?.outline ?? (v?.shape === "connector" ? "bar" : "oval");
 const outlineLabel = (v: BeadVisual | null | undefined) =>
   v?.outline ? CAB_OUTLINE_LABELS[v.outline] : v?.shape === "connector" ? "Plain bar" : CAB_OUTLINE_LABELS.oval;
+/** Which way up a straight-sided outline sits, in a few words. */
+const wayNote = (v: BeadVisual | null | undefined) => {
+  const way = wayUp(v);
+  if (!way) return "";
+  if (v?.outline === "star") return way === "point" ? ", point up" : ", point down";
+  return way === "point" ? (v?.outline === "rectangle" ? ", corner up" : ", point up") : ", flat side up";
+};
 
 /** An object URL for a picked file, revoked when it changes or unmounts. */
 export function useObjectUrl(file: File | null): string | null {
@@ -78,7 +85,13 @@ export function PhotoReviewDialog({
   const offerLook = !faceSaved;
   const offerSize = !!prior && sizeDiffers(prior, next);
   const offerOutline =
-    hasOutline(next) && hasOutline(prior) && outlineKey(next) !== outlineKey(prior);
+    hasOutline(next) &&
+    hasOutline(prior) &&
+    (outlineKey(next) !== outlineKey(prior) || (!!next.way_up && wayUp(next) !== wayUp(prior)));
+  // Which way up is only named when the photo showed it.
+  const outlineChange = next.way_up
+    ? `${outlineLabel(prior)}${wayNote(prior)} → ${outlineLabel(next)}${wayNote(next)}`
+    : `${outlineLabel(prior)} → ${outlineLabel(next)}`;
   const offerName = analysis.name.trim() !== "" && analysis.name.trim() !== material.name;
   const stockTracked = tracksStock(material) && analysis.count !== null;
   const usedKnown = typeof used === "number";
@@ -234,7 +247,7 @@ export function PhotoReviewDialog({
                 </>
               )}
             {offerOutline &&
-              row(outline, setOutline, "Outline", `${outlineLabel(prior)} → ${outlineLabel(next)}`)}
+              row(outline, setOutline, "Outline", outlineChange)}
             {offerStock &&
               row(
                 stock,

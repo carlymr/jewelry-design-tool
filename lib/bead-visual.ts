@@ -233,6 +233,51 @@ export const OUTLINED_SHAPES: ReadonlySet<string> = new Set(["cabochon", "bezel"
 export const hasOutline = (v: { shape: string } | null | undefined) =>
   !!v && OUTLINED_SHAPES.has(v.shape);
 
+// Which way up a straight-sided outline sits (GRA-91): a point at the top, or
+// a flat side. It is a fact about the outline, not a turn: a hexagon's two
+// ways are a sixth of a turn apart, which the quarter turns of `turn` can't
+// reach, and the sizes stay top to bottom and side to side either way.
+export const WAYS_UP = ["point", "flat"] as const;
+export type WayUp = (typeof WAYS_UP)[number];
+
+/** The outlines that have a way up, and what an unset `way_up` means for
+ * each. For a star "flat" is a point at the bottom; for a rectangle "point"
+ * is a corner at the top, a diamond. */
+export const DEFAULT_WAY_UP: Partial<Record<CabOutline, WayUp>> = {
+  triangle: "point",
+  pentagon: "point",
+  hexagon: "point",
+  star: "point",
+  octagon: "flat",
+  rectangle: "flat",
+};
+
+/** Outlines whose other way up is the same shape upside down: turning one end
+ * for end swaps point and flat side. */
+const ODD_OUTLINES: ReadonlySet<string> = new Set(["triangle", "pentagon", "star"]);
+
+const otherWayUp = (w: WayUp): WayUp => (w === "point" ? "flat" : "point");
+
+type Outlined = { shape: string; outline?: CabOutline | "" | null; recess_outline?: CabOutline | "" | null };
+
+/** The straight-sided outline a piece's `way_up` describes, or null when it
+ * has none. A bezel's is its outer shape, or its recess when only that has
+ * straight sides (a hexagon recess in a leaf frame); both are drawn the same
+ * way up. */
+export function pointedOutline(v: Outlined | null | undefined): CabOutline | null {
+  if (!v || !hasOutline(v)) return null;
+  const pointed = (o: CabOutline | "" | null | undefined) => (o && DEFAULT_WAY_UP[o] ? o : null);
+  if (v.shape === "bezel") return pointed(v.outline || v.recess_outline) ?? pointed(v.recess_outline);
+  return pointed(v.outline);
+}
+
+/** Which way up a piece's outline sits, or null when it has no such outline.
+ * Unset means the outline's default (DEFAULT_WAY_UP). */
+export function wayUp(v: (Outlined & { way_up?: WayUp | "" | null }) | null | undefined): WayUp | null {
+  const outline = pointedOutline(v);
+  return outline ? v!.way_up || DEFAULT_WAY_UP[outline]! : null;
+}
+
 /** How a hanging-shape element attaches to the strand, from its `drill`
  * (unset means DEFAULT_ATTACHMENT for its shape): "bail" hangs from a ring,
  * "placeholder" from a dashed ring standing in for hardware it still needs
@@ -338,6 +383,12 @@ export const BeadVisualSchema = z.object({
     .nullable()
     .describe(
       "Chain only (null for everything else). The link style named in the listing: cable (plain oval links), curb (flattened twisted links), rolo (round links), box, figaro (long and short links), rope (twisted), snake (smooth flexible tube), ball (bead chain), figure-eight. Null when not stated."
+    ),
+  way_up: z
+    .enum(WAYS_UP)
+    .nullable()
+    .describe(
+      "Cabochons, bezel settings, pendants and connectors whose outline has straight sides (triangle, pentagon, hexagon, octagon, rectangle, star); null for everything else. What is at the top as the piece hangs: 'point' = a point or corner at the top, 'flat' = a flat side at the top (for a star, 'flat' = a point at the bottom). A square or rectangle hung from a corner (the name says diamond, rhombus or kite) is outline 'rectangle' with way_up 'point'. For a connector it is what the two loops are on. Set it only when a photo shows it or the name says it; otherwise null (a triangle, pentagon, hexagon or star is then drawn point up, an octagon or rectangle flat side up)."
     ),
   turn: z
     .number()
@@ -587,6 +638,7 @@ export function plainVisual(opts: {
     recess_width_mm: null,
     recess_outline: null,
     chain_style: null,
+    way_up: null,
     turn: null,
   };
 }
@@ -598,24 +650,19 @@ export function plainVisual(opts: {
 // turn controls.
 
 /** How much a shape tells its ends apart: a teardrop has a point and a round
- * end; a directional outline (heart, leaf, triangle…) has a top and a bottom
- * as it is normally worn; anything else is symmetric, and only how it sits
- * tells its two sizes apart. */
-export type ShapeClass = "teardrop" | "directional" | "symmetric";
-const DIRECTIONAL_OUTLINES: ReadonlySet<string> = new Set([
-  "triangle",
-  "pentagon",
-  "heart",
-  "leaf",
-  "freeform",
-  "s-shape",
-  "butterfly",
-]);
+ * end; a directional outline (heart, leaf…) has a top and a bottom as it is
+ * normally worn; a triangle or pentagon ("polygon") has a point and a flat
+ * side, and which is at the top is its `way_up`, not a turn; anything else is
+ * symmetric, and only how it sits tells its two sizes apart. */
+export type ShapeClass = "teardrop" | "directional" | "polygon" | "symmetric";
+const DIRECTIONAL_OUTLINES: ReadonlySet<string> = new Set(["heart", "leaf", "freeform", "s-shape", "butterfly"]);
+const POLYGON_OUTLINES: ReadonlySet<string> = new Set(["triangle", "pentagon"]);
 export function shapeClass(v: { shape: string; outline?: string | null }): ShapeClass {
   if (v.shape === "teardrop") return "teardrop";
   if (v.shape === "cabochon" || v.shape === "pendant") {
     if (v.outline === "teardrop") return "teardrop";
     if (v.outline && DIRECTIONAL_OUTLINES.has(v.outline)) return "directional";
+    if (v.outline && POLYGON_OUTLINES.has(v.outline)) return "polygon";
   }
   return "symmetric";
 }
@@ -624,7 +671,10 @@ export function shapeClass(v: { shape: string; outline?: string | null }): Shape
  * so where its two loops are is a real choice: at the shape's top and bottom,
  * or one at each side. A symmetric one just swaps its two sizes. */
 export const connectorHasTop = (v: { shape: string; outline?: string | null } | null | undefined) =>
-  !!v && v.shape === "connector" && !!v.outline && (v.outline === "teardrop" || DIRECTIONAL_OUTLINES.has(v.outline));
+  !!v &&
+  v.shape === "connector" &&
+  !!v.outline &&
+  (v.outline === "teardrop" || DIRECTIONAL_OUTLINES.has(v.outline) || POLYGON_OUTLINES.has(v.outline));
 
 /** Whether a connector is strung upright: a loop at each side of its shape,
  * the shape's top up, rather than a loop at its top and one at its bottom
@@ -685,6 +735,18 @@ export function holeOptions(v: { shape: string; outline?: string | null }): Hole
       opt("both-ends", null, `A ${hole} at each end (links in like a connector)`),
     ];
   }
+  if (cls === "polygon") {
+    // Which end is up is the Which way up setting, so every choice here is
+    // upright or lying, never upside down.
+    return [
+      opt("none", 90, `No ${hole} (needs a bezel or bail)`),
+      opt("top", 90, "Across the top (hangs from the string)"),
+      opt("front-back", 90, `${Hole} front to back at the top (hangs from a ring or bail)`),
+      opt("center", 0, "Point to flat side (lies along the string)"),
+      opt("center", 90, "Side to side through the middle (upright on the string)"),
+      opt("both-ends", 0, `A ${hole} at each end (links in like a connector)`),
+    ];
+  }
   const [a, b, through] =
     cls === "teardrop"
       ? ["the point", "the round end", "Point to round end"]
@@ -738,10 +800,11 @@ function draftTurn(turn: number | null | undefined, hanging: boolean): StoneTurn
 
 /** Which end an undrilled teardrop or directional piece hangs from: the
  * Hangs from choices, as turns. Empty for a symmetric shape, whose sizes say
- * which way it hangs. */
+ * which way it hangs, and for a triangle or pentagon, whose Which way up
+ * setting does. */
 export function hangsFromOptions(v: { shape: string; outline?: string | null }): { turn: StoneTurn; label: string }[] {
   const cls = shapeClass(v);
-  if (cls === "symmetric" || !hasHoleSetting(v)) return [];
+  if (cls === "symmetric" || cls === "polygon" || !hasHoleSetting(v)) return [];
   return cls === "teardrop"
     ? [
         { turn: 90, label: "The point" },
@@ -753,6 +816,65 @@ export function hangsFromOptions(v: { shape: string; outline?: string | null }):
         { turn: 270, label: "The bottom (upside down)" },
         { turn: 0, label: "A side" },
       ];
+}
+
+/** The Which way up setting for a piece whose outline has straight sides, or
+ * null when it has none to offer. Worded by what is seen: at the top for a
+ * piece that hangs or stands upright on the string, at each end for one lying
+ * along it (where a triangle or pentagon has nothing to choose: its direction
+ * is the placement's Flip). */
+export function wayUpSetting(v: {
+  shape: string;
+  outline?: CabOutline | "" | null;
+  recess_outline?: CabOutline | "" | null;
+  drill?: DrillType | null | "";
+  turn?: number | null;
+}): { label: string; options: { value: WayUp; label: string }[] } | null {
+  const outline = pointedOutline(v);
+  if (!outline) return null;
+  // Whether the piece hangs, and whether its drawn length runs up and down.
+  let hanging = false;
+  let vertical: boolean;
+  if (v.shape === "connector") {
+    vertical = connectorUpright({ shape: v.shape, outline: v.outline || null, turn: v.turn });
+  } else {
+    hanging = drillHangs(v.drill || defaultAttachment(v.shape));
+    vertical = draftTurn(v.turn, hanging) % 180 !== 0;
+  }
+  const odd = ODD_OUTLINES.has(outline);
+  if (!vertical && odd) return null;
+  const corner = outline === "rectangle" ? "corner" : "point";
+  const diamond = outline === "rectangle" ? " (a diamond)" : "";
+  const label = (shown: WayUp): string => {
+    if (!vertical && !hanging) {
+      return shown === "point" ? `A ${corner} at each end${diamond}` : "A flat side at each end";
+    }
+    if (outline === "star") return shown === "point" ? "A point at the top" : "A point at the bottom";
+    if (shown === "flat") return outline === "triangle" ? "A flat side at the top (point down)" : "A flat side at the top";
+    return outline === "triangle"
+      ? "The point at the top"
+      : outline === "rectangle"
+        ? "A corner at the top (hangs as a diamond)"
+        : "A point at the top";
+  };
+  // A hexagon hanging on its side shows the other one at its top.
+  const swap = hanging && !vertical && outline === "hexagon";
+  const first = DEFAULT_WAY_UP[outline]!;
+  return {
+    label: vertical || hanging ? "Which way up" : v.shape === "connector" ? "Loops are on" : "At each end",
+    options: [first, otherWayUp(first)].map((value) => ({ value, label: label(swap ? otherWayUp(value) : value) })),
+  };
+}
+
+/** A triangle or pentagon saved turned upside down (turn 270, from before
+ * `way_up`) in its current form: the other way up, upright. Drawn the same.
+ * Applied to every row lib/materials.ts returns, so nothing else sees the
+ * old form. */
+export function normalizeWayUp<V extends BeadVisual>(v: V): V {
+  if (v.turn !== 270 || !hangs(v)) return v;
+  const outline = v.shape === "bezel" ? v.outline ?? v.recess_outline : v.outline;
+  if (!outline || !POLYGON_OUTLINES.has(outline)) return v;
+  return { ...v, way_up: otherWayUp(v.way_up ?? DEFAULT_WAY_UP[outline]!), turn: 90 };
 }
 
 /** The two size fields of a piece with a Hole setting: what each is called,
@@ -773,6 +895,7 @@ export function sizeFields(v: {
   });
   if (cls === "teardrop") return fields("Point to round end", "Side to side");
   if (cls === "directional") return fields("Top to bottom", "Side to side");
+  if (cls === "polygon") return fields("Point to flat side", "Side to side");
   const drill = (isBead(v) ? drillFor(v.shape, v.drill || null) : v.drill || null) ?? defaultAttachment(v.shape);
   const hanging = drillHangs(drill);
   const turn = draftTurn(v.turn, hanging);

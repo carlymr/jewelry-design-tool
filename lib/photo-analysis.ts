@@ -1,4 +1,13 @@
-import { fmtMm, carriesDrill, drillFor, formatSizeMm, hasOutline, turns, type BeadVisual } from "./bead-visual";
+import {
+  fmtMm,
+  carriesDrill,
+  drillFor,
+  formatSizeMm,
+  hasOutline,
+  pointedOutline,
+  turns,
+  type BeadVisual,
+} from "./bead-visual";
 
 // Reading a material from a photo (GRA-9, GRA-50): what app/api/analyze-photo
 // reports, and how a reading is applied. Pure (the route imports it); the
@@ -41,7 +50,8 @@ export const sizeText = (v: BeadVisual) => formatSizeMm(v) ?? `${fmtMm(v.width_m
 
 /** The visual to store for an existing material from the parts of a photo's
  * reading the owner accepted. `look` takes the photo's colors, shape and
- * finish; `size` its dimensions; `outline` its face outline. What the owner
+ * finish; `size` its dimensions; `outline` its face outline and which way up
+ * it sits. What the owner
  * set by hand — how a cabochon is turned, its drill when the photo saw none
  * — stays. Returns null when nothing changes. */
 export function mergePhotoVisual(
@@ -61,6 +71,9 @@ export function mergePhotoVisual(
     if (hasOutline(v) && !take.outline) {
       v.outline = hasOutline(prior) ? prior.outline ?? null : v.outline;
     }
+    // Which way up it sits comes with the outline; a photo that doesn't
+    // show it leaves what was set.
+    v.way_up = (take.outline ? next.way_up : null) ?? prior.way_up ?? null;
     // Sizes were taken against the old shape's axes; keep them only when the
     // shape stayed (a rondelle that turns out round keeps nothing odd).
     if (!take.size && prior.shape === v.shape) {
@@ -68,8 +81,12 @@ export function mergePhotoVisual(
     }
   } else {
     if (take.size) v = { ...v, length_mm: next.length_mm, width_mm: next.width_mm };
-    if (take.outline && hasOutline(v)) v.outline = next.outline ?? null;
+    if (take.outline && hasOutline(v)) {
+      v.outline = next.outline ?? null;
+      v.way_up = next.way_up ?? prior.way_up ?? null;
+    }
   }
   if (v.shape === "chain") v.length_mm = 25.4;
+  if (!pointedOutline(v)) v.way_up = null;
   return v;
 }

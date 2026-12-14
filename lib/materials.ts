@@ -3,14 +3,18 @@ import { getUserId } from "./auth";
 import type { Material, MaterialSource, NewMaterial } from "./types";
 import type { GenericEntry } from "./generic-catalog";
 import { toCents } from "./lots";
-import { normalizeBezel, type BeadVisual, type StoneTurn } from "./bead-visual";
+import { normalizeBezel, normalizeWayUp, type BeadVisual, type StoneTurn } from "./bead-visual";
 import { deleteMaterialFaces, uploadMaterialFace } from "./material-faces";
 
 /** A row as the app reads it: a bezel saved before its recess had its own
- * fields is read in the current form (normalizeBezel), so nothing else has
- * to know about the old one. */
-export const readMaterial = <M extends { visual?: BeadVisual | null }>(m: M): M =>
-  m.visual?.shape === "bezel" ? { ...m, visual: normalizeBezel(m.visual) } : m;
+ * fields is read in the current form (normalizeBezel), and so is a triangle
+ * or pentagon saved upside down before `way_up` (normalizeWayUp), so nothing
+ * else has to know about the old ones. */
+export const readMaterial = <M extends { visual?: BeadVisual | null }>(m: M): M => {
+  if (!m.visual) return m;
+  const visual = normalizeWayUp(m.visual.shape === "bezel" ? normalizeBezel(m.visual) : m.visual);
+  return visual === m.visual ? m : { ...m, visual };
+};
 
 export async function listMaterials(): Promise<Material[]> {
   const { data, error } = await getSupabase()

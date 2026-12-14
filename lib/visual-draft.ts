@@ -17,9 +17,11 @@ import {
   hangsBelow,
   hasOutline,
   normalizeBezel,
+  pointedOutline,
   turns,
   recessOf,
   type BeadVisual,
+  type WayUp,
   type CabOutline,
   type ChainStyle,
   type DrillType,
@@ -48,6 +50,9 @@ export interface VisualDraft {
   /** Cabochons, bezel settings and connectors; "" = not recorded (drawn
    * as oval, or as a plain bar for a connector). */
   outline: CabOutline | "";
+  /** Which way up a straight-sided outline sits (a point or a flat side at
+   * the top); "" = not recorded (the outline's default). */
+  way_up?: WayUp | "";
   /** Chain only; "" = not recorded (drawn as cable). */
   chain_style: ChainStyle | "";
   /** Bezel settings only: the recess (the stone it fits), as text. The
@@ -327,6 +332,7 @@ export function visualDraftOf(v: BeadVisual): VisualDraft {
     drill: v.drill ?? "",
     turn: v.turn ?? null,
     outline: v.outline ?? "",
+    way_up: v.way_up ?? "",
     chain_style: v.chain_style ?? "",
     color: v.color,
     color_secondary: v.color_secondary ?? "",
@@ -380,7 +386,8 @@ export function parseDraftRecess(
 }
 
 /** Make a visual's shape-dependent fields agree with its shape: drill and
- * turn only on hanging shapes, outline only on outlined shapes, link
+ * turn only on hanging shapes, outline only on outlined shapes, a way up
+ * only on an outline with straight sides, link
  * style only on chain, and a chain element one inch long. A bead keeps a
  * drill only if it is one a bead offers (through or top-drilled). */
 export function settleShape(v: BeadVisual): BeadVisual {
@@ -389,6 +396,7 @@ export function settleShape(v: BeadVisual): BeadVisual {
     ...v,
     drill: drillFor(v.shape, v.drill),
     outline: hasOutline(v) ? v.outline ?? null : null,
+    way_up: pointedOutline(v) ? v.way_up ?? null : null,
     turn: turns(v) || connectorHasTop(v) ? v.turn ?? null : null,
     chain_style: v.shape === "chain" ? v.chain_style ?? null : null,
     recess_length_mm: bezel ? v.recess_length_mm ?? null : null,
@@ -421,6 +429,7 @@ export function visualFromDraft(base: BeadVisual, d: VisualDraft): BeadVisual {
     drill: d.drill || null,
     ...(draftSetsTurn(d) ? { turn: d.turn ?? null } : {}),
     outline: d.outline || null,
+    ...(d.way_up !== undefined ? { way_up: d.way_up || null } : {}),
     chain_style: d.chain_style || null,
     ...parseDraftRecess(d),
   });
@@ -433,7 +442,7 @@ const draftSetsTurn = (d: VisualDraft) =>
   d.turn !== undefined && (hasHoleSetting(d) || connectorHasTop({ shape: d.shape, outline: d.outline || null }));
 
 /** A field of the visual the owner can set by hand. */
-export type VisualField = "shape" | "size" | "drill" | "outline" | "style" | "recess" | ColorField;
+export type VisualField = "shape" | "size" | "drill" | "outline" | "way_up" | "style" | "recess" | ColorField;
 
 /** An empty draft, for a new material: only what the owner sets is used. */
 export const emptyVisualDraft = (): VisualDraft => ({
@@ -456,7 +465,7 @@ export function previewVisual(base: BeadVisual, d: VisualDraft): BeadVisual {
   try {
     return visualFromDraft(base, d);
   } catch {
-    const fields = new Set<VisualField>(["shape", "drill", "outline", "style", ...ALL_COLOR_FIELDS]);
+    const fields = new Set<VisualField>(["shape", "drill", "outline", "way_up", "style", ...ALL_COLOR_FIELDS]);
     try {
       return applyDraftFields(base, d, fields);
     } catch {
@@ -486,6 +495,7 @@ export function applyDraftFields(
     ...(fields.has("drill") ? { drill: d.drill || null } : {}),
     ...(turned ? { turn: d.turn ?? null } : {}),
     ...(fields.has("outline") ? { outline: d.outline || null } : {}),
+    ...(fields.has("way_up") && d.way_up !== undefined ? { way_up: d.way_up || null } : {}),
     ...(fields.has("style") ? { chain_style: d.chain_style || null } : {}),
     ...(fields.has("recess") ? parseDraftRecess(d) : {}),
   }));

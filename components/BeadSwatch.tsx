@@ -13,6 +13,8 @@ import {
   type ChainStyle,
   normalizeBezel,
   recessOf,
+  DEFAULT_WAY_UP,
+  type WayUp,
 } from "@/lib/bead-visual";
 import { alignedOuterMm, alignedRecessMm } from "@/lib/bezel-fit";
 import type { FaceImage } from "@/lib/material-faces";
@@ -88,10 +90,11 @@ type ShapeProps = React.SVGAttributes<SVGElement>;
 
 /** Regular polygon inscribed in the L×W box, with the first vertex on the
  * -x edge so pointed outlines (triangle, pentagon) aim toward x=0 — the
- * end nearest the bail once a pendant is rotated to hang. */
-function polygonPoints(n: number, L: number, W: number): [number, number][] {
+ * end nearest the bail once a pendant is rotated to hang. `offset` (radians)
+ * turns it, for the other way up. */
+function polygonPoints(n: number, L: number, W: number, offset = 0): [number, number][] {
   return Array.from({ length: n }, (_, i) => {
-    const angle = Math.PI + (i / n) * Math.PI * 2;
+    const angle = Math.PI + offset + (i / n) * Math.PI * 2;
     return [L / 2 + (Math.cos(angle) * L) / 2, W / 2 + (Math.sin(angle) * W) / 2];
   });
 }
@@ -123,40 +126,60 @@ function unitPath(d: string, L: number, W: number): string {
   return out.join(" ");
 }
 
-/** Star with `n` points, the first aimed toward x=0. */
-function starPoints(n: number, L: number, W: number): [number, number][] {
+/** Star with `n` points, the first aimed toward x=0, turned by `offset`. */
+function starPoints(n: number, L: number, W: number, offset = 0): [number, number][] {
   return Array.from({ length: n * 2 }, (_, i) => {
-    const angle = Math.PI + (i / (n * 2)) * Math.PI * 2;
+    const angle = Math.PI + offset + (i / (n * 2)) * Math.PI * 2;
     const r = i % 2 === 0 ? 0.5 : 0.22;
     return [L / 2 + Math.cos(angle) * L * r, W / 2 + Math.sin(angle) * W * r];
   });
 }
 
 /** Closed SVG path for a cabochon face (or bezel recess) outline filling the
- * L×W box. `rand` only matters for the irregular outlines. */
+ * L×W box. `rand` only matters for the irregular outlines. `way` is which way
+ * up a straight-sided outline sits (unset: the outline's default): a point
+ * or a flat side at the x=0 end, the top once the piece hangs. Either way it
+ * fills the same box. */
 export function outlinePath(
   outline: CabOutline | null | undefined,
   L: number,
   W: number,
-  rand: () => number
+  rand: () => number,
+  way?: WayUp | null
 ): string {
   const poly = (pts: [number, number][]) =>
     `M ${pts.map(([x, y]) => `${x} ${y}`).join(" L ")} Z`;
+  const point = (way ?? (outline ? DEFAULT_WAY_UP[outline] : null)) === "point";
   switch (outline) {
     case "rectangle": {
+      // Corner up: a diamond, corner to corner across the box.
+      if (point) {
+        return poly([
+          [0, W / 2],
+          [L / 2, 0],
+          [L, W / 2],
+          [L / 2, W],
+        ]);
+      }
       const r = Math.min(L, W) * 0.12;
       return `M ${r} 0 H ${L - r} A ${r} ${r} 0 0 1 ${L} ${r} V ${W - r} A ${r} ${r} 0 0 1 ${L - r} ${W} H ${r} A ${r} ${r} 0 0 1 0 ${W - r} V ${r} A ${r} ${r} 0 0 1 ${r} 0 Z`;
     }
     case "triangle":
-      return poly([
-        [0, W / 2],
-        [L, 0],
-        [L, W],
-      ]);
+      return point
+        ? poly([
+            [0, W / 2],
+            [L, 0],
+            [L, W],
+          ])
+        : poly([
+            [L, W / 2],
+            [0, W],
+            [0, 0],
+          ]);
     case "pentagon":
-      return poly(fillBounds(polygonPoints(5, L, W), L, W));
+      return poly(fillBounds(polygonPoints(5, L, W, point ? 0 : Math.PI), L, W));
     case "hexagon":
-      return poly(fillBounds(polygonPoints(6, L, W), L, W));
+      return poly(fillBounds(polygonPoints(6, L, W, point ? 0 : Math.PI / 6), L, W));
     case "teardrop":
       return teardropPath(L, W);
     case "marquise":
@@ -182,7 +205,7 @@ export function outlinePath(
       return blobPath(fillBounds(points, L, W));
     }
     case "octagon":
-      return poly(fillBounds(polygonPoints(8, L, W), L, W));
+      return poly(fillBounds(polygonPoints(8, L, W, point ? 0 : Math.PI / 8), L, W));
     case "heart":
       // Lobes toward the bail, point at the far end.
       return unitPath(
@@ -191,7 +214,7 @@ export function outlinePath(
         W
       );
     case "star":
-      return poly(fillBounds(starPoints(5, L, W), L, W));
+      return poly(fillBounds(starPoints(5, L, W, point ? 0 : Math.PI), L, W));
     case "leaf":
       // Rounded at the stem end, pointed at the tip.
       return unitPath("M .5 0 C .92 .04 1 .45 .5 1 C 0 .45 .08 .04 .5 0 Z", L, W);
@@ -236,7 +259,7 @@ function shapeElement(visual: BeadVisual, L: number, W: number, rand: () => numb
     case "pendant": {
       // A ready-made pendant is drawn like a stone cut to its outline; its
       // finish (metallic for a charm) does the rest.
-      const d = outlinePath(visual.outline, L, W, rand);
+      const d = outlinePath(visual.outline, L, W, rand, visual.way_up);
       return { el: (props: ShapeProps) => <path d={d} {...props} /> };
     }
     case "bicone":
@@ -350,10 +373,11 @@ function bezelFrame(
   recessL: number,
   recessW: number,
   paint: string,
-  seed: string
+  seed: string,
+  way?: WayUp | null
 ) {
-  const outer = outlinePath(outerOutline ?? recessOutline, boxL, boxW, seededRandom(seed + "bezel"));
-  const well = outlinePath(recessOutline, recessL, recessW, seededRandom(seed + "recess"));
+  const outer = outlinePath(outerOutline ?? recessOutline, boxL, boxW, seededRandom(seed + "bezel"), way);
+  const well = outlinePath(recessOutline, recessL, recessW, seededRandom(seed + "recess"), way);
   const lip = Math.max(0.4, Math.min(recessL, recessW) * 0.04);
   return (
     <g>
@@ -614,11 +638,11 @@ function componentElement(
             {[-r * 0.9, L + r * 0.9].map((cx) => (
               <circle key={cx} cx={cx} cy={W / 2} r={Math.max(0.4, r - sw / 2)} fill="none" stroke={paint} strokeWidth={sw} />
             ))}
-            {bezelFrame(v.outline, recess.outline, L, W, rl * scale, rw * scale, paint, seed)}
+            {bezelFrame(v.outline, recess.outline, L, W, rl * scale, rw * scale, paint, seed, v.way_up)}
           </g>
         );
       }
-      return bezelFrame(v.outline, recess.outline, L, W, rl * scale, rw * scale, paint, seed);
+      return bezelFrame(v.outline, recess.outline, L, W, rl * scale, rw * scale, paint, seed, v.way_up);
     }
     case "bail": {
       // Pinch bail: a loop on top with two prongs pinching down to a point.
@@ -697,8 +721,8 @@ function componentElement(
         const upright = connectorUpright(visual);
         const bodyW = W - sw;
         const d = upright
-          ? outlinePath(visual.outline, bodyW, bodyL, seededRandom(seed + "connector"))
-          : outlinePath(visual.outline, bodyL, bodyW, seededRandom(seed + "connector"));
+          ? outlinePath(visual.outline, bodyW, bodyL, seededRandom(seed + "connector"), visual.way_up)
+          : outlinePath(visual.outline, bodyL, bodyW, seededRandom(seed + "connector"), visual.way_up);
         return (
           <g>
             {[r, L - r].map((cx) => (
@@ -831,6 +855,9 @@ export const Bead = memo(function Bead({ visual, pxPerMm, seed = "bead", setting
     const box = settingBoxPx(bezel, pxPerMm, visual);
     const recess = alignedRecessMm(bezel, visual);
     const metalId = `bs-${uid}`;
+    // The stone sits the way its setting does: a hexagon in a flat-topped
+    // recess is flat-topped, whatever its own row says.
+    const stone = { ...visual, way_up: bezel.way_up ?? null };
     if (linksInline(bezel)) {
       // A bezel connector: drawn as the empty connector (frame between a
       // loop at each end, in its own axes), the stone centered in its recess
@@ -847,7 +874,7 @@ export const Bead = memo(function Bead({ visual, pxPerMm, seed = "bead", setting
           {componentElement(bezel, box.L, box.W, `url(#${metalId})`, seed)}
           <g transform={`translate(${box.L / 2}, ${box.W / 2}) rotate(${quarter ? 90 : 0}) translate(${-L / 2}, ${-W / 2})`}>
             <Bead
-              visual={visual}
+              visual={stone}
               pxPerMm={pxPerMm}
               seed={seed}
               face={face && quarter ? { ...face, rotation: face.rotation - 90 } : face}
@@ -867,10 +894,11 @@ export const Bead = memo(function Bead({ visual, pxPerMm, seed = "bead", setting
           recess.length_mm * pxPerMm,
           recess.width_mm * pxPerMm,
           `url(#${metalId})`,
-          seed
+          seed,
+          bezel.way_up
         )}
         <g transform={`translate(${(box.L - L) / 2}, ${(box.W - W) / 2})`}>
-          <Bead visual={visual} pxPerMm={pxPerMm} seed={seed} face={face} />
+          <Bead visual={stone} pxPerMm={pxPerMm} seed={seed} face={face} />
         </g>
       </g>
     );

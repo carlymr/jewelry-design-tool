@@ -445,7 +445,12 @@ export default function MaterialDetailModal({
           const visual = await generateVisualForName(material.id, trimmed);
           if (visual) {
             // How the piece is turned is the owner's choice, not the model's guess.
-            base = { ...visual, turn: prior && turns(prior) ? prior.turn ?? null : null };
+            // So is which way up it sits, unless the name says (a diamond).
+            base = {
+              ...visual,
+              turn: prior && turns(prior) ? prior.turn ?? null : null,
+              way_up: prior?.way_up ?? visual.way_up ?? null,
+            };
             regenerated = true;
           }
         } catch (e) {
