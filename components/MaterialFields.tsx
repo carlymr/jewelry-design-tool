@@ -22,9 +22,12 @@ import {
   plainVisual,
   sizeFields,
   turns,
+  wayUp,
+  wayUpSetting,
   type CabOutline,
   type ChainStyle,
   type DrillType,
+  type WayUp,
 } from "@/lib/bead-visual";
 import { FIT_SLACK_MM } from "@/lib/bezel-fit";
 import { beadLengthMm } from "@/lib/strand-spacing";
@@ -378,6 +381,8 @@ export function VisualFields({
       "drill"
     );
   };
+  // A straight-sided outline: a point or a flat side at the top.
+  const wayUpChoice = wayUpSetting(draft);
   // In some categories the Shape menu picks the outline or link style itself.
   const folded = foldedField(category, draft.shape);
   const menu = shapeMenu(category, draft);
@@ -636,6 +641,23 @@ export function VisualFields({
             </select>
           </label>
         )
+      )}
+      {wayUpChoice && (
+        <label className="block text-xs text-gray-600 col-span-2">
+          {wayUpChoice.label}
+          <select
+            value={wayUp(draft) ?? ""}
+            onChange={(e) => onChange({ way_up: e.target.value as WayUp }, "way_up")}
+            disabled={busy}
+            className={`${fieldClass} mt-1 bg-white`}
+          >
+            {wayUpChoice.options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
       {connectorHasTop({ shape: draft.shape, outline: draft.outline || null }) && (
         <label className="block text-xs text-gray-600 col-span-2">
