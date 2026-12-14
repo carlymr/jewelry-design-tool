@@ -658,7 +658,10 @@ export default function MaterialDetailModal({
                   // Offered for the saved shape and attachment only: a change to
                   // either in the form isn't saved yet, and a change between
                   // hanging and inline resets the turn when it is.
+                  // Only a bezel setting has it: a bead's, stone's or pendant's
+                  // Hole setting says how it sits.
                   material.visual &&
+                  material.visual.shape === "bezel" &&
                   turns(material.visual) &&
                   look.shape === material.visual.shape &&
                   hangsBelow(material.visual) === draftHangs(look) && (

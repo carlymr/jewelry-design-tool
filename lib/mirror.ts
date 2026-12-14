@@ -28,7 +28,15 @@ export function isPalindrome(beads: DesignBead[]): boolean {
   return true;
 }
 
-const clone = (items: DesignBead[]) => items.map((b) => ({ ...b }));
+/** A copy reversed along the string, as its reflection across the axis is. */
+export function flipped(b: DesignBead): DesignBead {
+  const { flip, ...rest } = b;
+  return flip ? rest : { ...rest, flip: true };
+}
+
+/** The reflection of a run: reversed in order, each element reversed along
+ * the string too, so a teardrop pointing at the center still does. */
+const reflected = (items: DesignBead[]) => items.map(flipped).reverse();
 
 /**
  * Insert `items` at `gap` and their reversal at the reflected gap, as one
@@ -44,7 +52,7 @@ export function mirroredInsert(
   const g = Math.min(Math.max(gap, 0), n);
   const r = reflectGap(g, n);
   const next = [...beads];
-  const mirrored = clone(items).reverse();
+  const mirrored = reflected(items);
   if (g < r) {
     // Higher gap first, so the lower insert can't shift it.
     next.splice(r, 0, ...mirrored);
@@ -133,8 +141,8 @@ export function makeSymmetric(
   const left = beads.slice(0, center.start);
   const right = beads.slice(center.end);
   return keep === "left"
-    ? [...left, ...middle, ...clone(left).reverse()]
-    : [...clone(right).reverse(), ...middle, ...right];
+    ? [...left, ...middle, ...reflected(left)]
+    : [...reflected(right), ...middle, ...right];
 }
 
 /** True when the two strands hold the same materials in the same order. */

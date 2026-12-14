@@ -11,6 +11,7 @@ import {
   defaultAttachment,
   drillFor,
   hangs,
+  hasHoleSetting,
   isBead,
   hangsBelow,
   hasOutline,
@@ -36,8 +37,13 @@ export interface VisualDraft {
   /** Raw text while editing: a parsed number eats entries like "0.". */
   length_mm: string;
   width_mm: string;
-  /** Cabochons only; "" = not recorded. */
+  /** Where the hole is (beads, cabochons, pendants) or how a bezel attaches;
+   * "" = not recorded. */
   drill: DrillType | "";
+  /** How the piece is turned, set by the Hole and Hangs from choices; null =
+   * the default for how it sits, undefined = leave the stored turn alone.
+   * Ignored for a bezel, whose turn has its own control. */
+  turn?: number | null;
   /** Cabochons, bezel settings and connectors; "" = not recorded (drawn
    * as oval, or as a plain bar for a connector). */
   outline: CabOutline | "";
@@ -318,6 +324,7 @@ export function visualDraftOf(v: BeadVisual): VisualDraft {
     length_mm: mmText(v.length_mm),
     width_mm: mmText(v.width_mm),
     drill: v.drill ?? "",
+    turn: v.turn ?? null,
     outline: v.outline ?? "",
     chain_style: v.chain_style ?? "",
     color: v.color,
@@ -405,17 +412,23 @@ function keepTurn(base: BeadVisual, next: BeadVisual): BeadVisual {
 /** `base` (turn, and any color field the draft leaves unset) with everything
  * in the draft applied. Throws when the size isn't valid. */
 export function visualFromDraft(base: BeadVisual, d: VisualDraft): BeadVisual {
-  return keepTurn(base, settleShape({
+  const next = settleShape({
     ...base,
     ...colorsFromDraft(base, d, ALL_COLOR_FIELDS),
     shape: d.shape,
     ...parseDraftSize(d),
     drill: d.drill || null,
+    ...(draftSetsTurn(d) ? { turn: d.turn ?? null } : {}),
     outline: d.outline || null,
     chain_style: d.chain_style || null,
     ...parseDraftRecess(d),
-  }));
+  });
+  return draftSetsTurn(d) ? next : keepTurn(base, next);
 }
+
+/** Whether the draft's turn is to be used: the Hole and Hangs from choices
+ * set it for beads, cabochons and pendants. */
+const draftSetsTurn = (d: VisualDraft) => d.turn !== undefined && hasHoleSetting(d);
 
 /** A field of the visual the owner can set by hand. */
 export type VisualField = "shape" | "size" | "drill" | "outline" | "style" | "recess" | ColorField;
@@ -460,12 +473,16 @@ export function applyDraftFields(
   fields: ReadonlySet<VisualField>,
   withSize = true
 ): BeadVisual {
-  return keepTurn(base, settleShape({
+  // A hole the owner chose carries its turn with it.
+  const turned = fields.has("drill") && draftSetsTurn(d);
+  const keep = turned ? (_: BeadVisual, v: BeadVisual) => v : keepTurn;
+  return keep(base, settleShape({
     ...base,
     ...colorsFromDraft(base, d, fields as ReadonlySet<ColorField>),
     ...(fields.has("shape") ? { shape: d.shape } : {}),
     ...(fields.has("size") && withSize ? parseDraftSize(d) : {}),
     ...(fields.has("drill") ? { drill: d.drill || null } : {}),
+    ...(turned ? { turn: d.turn ?? null } : {}),
     ...(fields.has("outline") ? { outline: d.outline || null } : {}),
     ...(fields.has("style") ? { chain_style: d.chain_style || null } : {}),
     ...(fields.has("recess") ? parseDraftRecess(d) : {}),

@@ -14,6 +14,7 @@ import {
   Pin,
   Info,
   Replace,
+  ArrowLeftRight,
   X,
   Undo2,
   Redo2,
@@ -56,6 +57,7 @@ import {
   formatSizeMm,
   sizeBucketOf,
   attachmentLabel,
+  holeLabel,
   hangs,
   type BeadVisual,
 } from "@/lib/bead-visual";
@@ -77,6 +79,7 @@ import {
 import { useHistory } from "@/lib/useHistory";
 import {
   isPalindrome,
+  flipped,
   makeSymmetric,
   mirroredDelete,
   mirroredInsert,
@@ -576,7 +579,7 @@ export default function DesignBoard({
       // A set stone hangs from its bezel's loop, and a stone on a bail from
       // the bail, whatever its drill type; the pricing tab measures the same.
       const lengthMm = advanceMm(b, materialById);
-      const bead = { index, material, setting, bail, xMm: x, lengthMm };
+      const bead = { index, material, setting, bail, flip: !!b.flip, xMm: x, lengthMm };
       x += lengthMm;
       return bead;
     });
@@ -737,7 +740,7 @@ export default function DesignBoard({
           // The setting survives only if the new stone still fits it (a
           // stale one is dropped here too). A bail holds any hanging piece,
           // so it stays as long as the replacement is one.
-          const next: DesignBead = { material_id: toId };
+          const next: DesignBead = { material_id: toId, ...keptFlip(b) };
           if (setting?.visual && to && fits(to, setting.visual)) next.setting_id = setting.id;
           else if (bail && hangs(to)) next.bail_id = bail.id;
           return next;
@@ -746,8 +749,8 @@ export default function DesignBoard({
           // Swapping a bail that's holding a stone: another bail takes over,
           // anything else leaves the stone without one.
           return to?.shape === "bail"
-            ? { material_id: b.material_id, bail_id: toId }
-            : { material_id: b.material_id };
+            ? { material_id: b.material_id, bail_id: toId, ...keptFlip(b) }
+            : { material_id: b.material_id, ...keptFlip(b) };
         }
         if (setting?.id === fromId) {
           // Swapping a bezel that's in use as a setting: keep the stone set
@@ -755,7 +758,7 @@ export default function DesignBoard({
           const stone = materialById.get(b.material_id)?.visual ?? null;
           return stone && to && fits(stone, to)
             ? { ...b, setting_id: toId }
-            : { material_id: b.material_id };
+            : { material_id: b.material_id, ...keptFlip(b) };
         }
         return b;
       })
@@ -827,8 +830,8 @@ export default function DesignBoard({
         // A set stone hangs from its bezel's loop, so setting it lets go of
         // any bail; taking it out leaves it bare.
         return settingId
-          ? { material_id: b.material_id, setting_id: settingId }
-          : { material_id: b.material_id };
+          ? { material_id: b.material_id, setting_id: settingId, ...keptFlip(b) }
+          : { material_id: b.material_id, ...keptFlip(b) };
       })
     );
     boardRef.current?.focus({ preventScroll: true });
@@ -914,6 +917,17 @@ export default function DesignBoard({
     setInsertion(removed.insertion);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beads, range, mirror]);
+
+  /** Reverse the selected elements along the string (GRA-90): a teardrop
+   * lying on the string points the other way. In mirror mode the reflected
+   * elements are reversed with them, so the strand stays symmetric. */
+  const keptFlip = (b: DesignBead) => (b.flip ? { flip: true } : {});
+  const flipSelection = () => {
+    if (!range) return;
+    const n = beads.length;
+    const inRange = (i: number) => i >= range.start && i <= range.end;
+    mutateBeads(beads.map((b, i) => (inRange(i) || (mirror && inRange(n - 1 - i)) ? flipped(b) : b)));
+  };
 
   const repeatSelection = (times: number) => {
     if (!range || times < 1) return;
@@ -1259,6 +1273,7 @@ export default function DesignBoard({
         facePath: m?.face_path ?? null,
         setting: settingOf(b)?.visual ?? null,
         bail: bailOf(b)?.visual ?? null,
+        flip: !!b.flip,
       };
     });
     const path = await saveDesignThumbnail(designId, previousPath, elements);
@@ -1924,6 +1939,14 @@ export default function DesignBoard({
                 <Replace className="w-4 h-4 mr-1" />
                 Replace all…
               </button>
+              <button
+                onClick={flipSelection}
+                className="flex items-center px-3 py-1.5 bg-white border border-gray-300 rounded-md hover:bg-gray-100"
+                title="Turn the selected pieces end for end on the string, so a teardrop or other one-way shape lying along it points the other way"
+              >
+                <ArrowLeftRight className="w-4 h-4 mr-1" />
+                Flip
+              </button>
             <div className="relative" ref={bailPickerRef}>
               <button
                 onClick={() => (selectedBail ? setBail(null) : setBailPickerOpen((o) => !o))}
@@ -2121,7 +2144,7 @@ export default function DesignBoard({
                   : visual.shape === "bezel"
                     ? `Empty bezel setting, ${attachmentLabel("bezel", visual.drill).toLowerCase()} — select a cabochon and use Set into… to combine them`
                     : visual.drill || visual.shape !== "cabochon"
-                      ? attachmentLabel(visual.shape, visual.drill)
+                      ? holeLabel(visual)
                       : "Drill type not recorded — set it in Inventory";
                 const fallbackName =
                   visual.shape === "bezel"
@@ -2163,6 +2186,7 @@ export default function DesignBoard({
                       bailSeed={p.bail?.id ?? "bail"}
                       face={face}
                       markUnset
+                      flip={p.flip}
                     />
                   </g>
                 );
@@ -2196,7 +2220,7 @@ export default function DesignBoard({
                       // A stone or pendant strung inline is turned by its
                       // stored turn (a quarter turn: drilled across its width).
                       <g transform={`translate(${lengthPx / 2}, ${widthPx / 2})`}>
-                        <StrandElement layout={drawn} pxPerMm={pxPerMm} seed={seed} face={face} />
+                        <StrandElement layout={drawn} pxPerMm={pxPerMm} seed={seed} face={face} flip={p.flip} />
                       </g>
                     ) : (
                       <g>

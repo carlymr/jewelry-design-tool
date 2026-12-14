@@ -227,6 +227,10 @@ export interface DesignBead {
    * a cabochon that isn't set in a bezel; the pair draws as one pendant and
    * the bail draws down stock like a placed element. */
   bail_id?: string;
+  /** This placement is reversed along the string (GRA-90): a teardrop lying
+   * along the string points the other way. It belongs to the spot in the
+   * design, not to the material, so one bead can go on both ways round. */
+  flip?: boolean;
 }
 
 /** An off-board material used by a design (clasp, wire, etc.). */

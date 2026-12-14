@@ -590,3 +590,177 @@ export function plainVisual(opts: {
     turn: null,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Where the hole is (GRA-90). The owner sees one Hole setting, named by a
+// place on the shape, and sizes named by the shape; underneath, both are the
+// stored `drill` and `turn`. Bezel settings keep their own attachment and
+// turn controls.
+
+/** How much a shape tells its ends apart: a teardrop has a point and a round
+ * end; a directional outline (heart, leaf, triangle…) has a top and a bottom
+ * as it is normally worn; anything else is symmetric, and only how it sits
+ * tells its two sizes apart. */
+export type ShapeClass = "teardrop" | "directional" | "symmetric";
+const DIRECTIONAL_OUTLINES: ReadonlySet<string> = new Set([
+  "triangle",
+  "pentagon",
+  "heart",
+  "leaf",
+  "freeform",
+  "s-shape",
+  "butterfly",
+]);
+export function shapeClass(v: { shape: string; outline?: string | null }): ShapeClass {
+  if (v.shape === "teardrop") return "teardrop";
+  if (v.shape === "cabochon" || v.shape === "pendant") {
+    if (v.outline === "teardrop") return "teardrop";
+    if (v.outline && DIRECTIONAL_OUTLINES.has(v.outline)) return "directional";
+  }
+  return "symmetric";
+}
+
+/** Shapes described by the Hole setting: beads, cabochons and pendants. */
+export const hasHoleSetting = (v: { shape: string } | null | undefined) =>
+  !!v && (isBead(v) || v.shape === "cabochon" || v.shape === "pendant");
+
+/** Whether a drill value hangs the piece below the string. */
+export const drillHangs = (drill: DrillType) => drill !== "center" && drill !== "both-ends";
+
+/** One choice in the Hole menu. `turn` is what the choice fixes; null leaves
+ * the turn alone (a symmetric shape's sizes say which way it sits, and an
+ * undrilled piece has its own Hangs from setting). */
+export interface HoleOption {
+  key: string;
+  label: string;
+  drill: DrillType;
+  turn: StoneTurn | null;
+}
+
+/** The Hole menu for a shape, in menu order, worded by the shape's own
+ * features. */
+export function holeOptions(v: { shape: string; outline?: string | null }): HoleOption[] {
+  if (!hasHoleSetting(v)) return [];
+  const bead = isBead(v);
+  const hole = v.shape === "pendant" ? "hole or loop" : "hole";
+  const Hole = v.shape === "pendant" ? "Hole or loop" : "Hole";
+  const cls = shapeClass(v);
+  const opt = (drill: DrillType, turn: StoneTurn | null, label: string): HoleOption => ({
+    key: `${drill}:${turn ?? ""}`,
+    label,
+    drill,
+    turn,
+  });
+  if (cls === "symmetric") {
+    const through = opt("center", null, "Strung through (the string runs through it)");
+    const top = opt("top", null, "Across the top (hangs from the string)");
+    if (bead) return [through, top];
+    return [
+      opt("none", null, `No ${hole} (needs a bezel or bail)`),
+      top,
+      opt("front-back", null, `${Hole} front to back at the top (hangs from a ring or bail)`),
+      through,
+      opt("both-ends", null, `A ${hole} at each end (links in like a connector)`),
+    ];
+  }
+  const [a, b, through] =
+    cls === "teardrop"
+      ? ["the point", "the round end", "Point to round end"]
+      : ["the top", "the bottom", "Top to bottom"];
+  const up = cls === "teardrop" ? "point up" : "upright";
+  const down = cls === "teardrop" ? "point down" : "upside down";
+  const acrossA = opt("top", 90, `Across ${a} (hangs from the string, ${up})`);
+  const acrossB = opt("top", 270, `Across ${b} (hangs from the string, ${down})`);
+  const lengthwise = opt("center", 0, `${through} (lies along the string)`);
+  const middle = opt("center", 90, "Side to side through the middle (upright on the string)");
+  if (bead) return [acrossA, lengthwise, middle, acrossB];
+  return [
+    opt("none", null, `No ${hole} (needs a bezel or bail)`),
+    acrossA,
+    opt("front-back", 90, `${Hole} front to back at ${a} (hangs from a ring or bail)`),
+    lengthwise,
+    middle,
+    acrossB,
+    opt("front-back", 270, `${Hole} front to back at ${b} (hangs ${down})`),
+    opt("both-ends", 0, `A ${hole} at each end (links in like a connector)`),
+  ];
+}
+
+/** The Hole choice a stored drill and turn amount to. A lying piece stored
+ * turned end for end reads as lying (its direction is the placement's Flip
+ * now), and an upright one as upright whichever end is up. */
+export function holeOptionOf(v: {
+  shape: string;
+  outline?: string | null;
+  drill?: DrillType | null | "";
+  turn?: number | null;
+}): HoleOption | null {
+  const options = holeOptions(v);
+  if (!options.length) return null;
+  const drill = (isBead(v) ? drillFor(v.shape, v.drill || null) : v.drill || null) ?? defaultAttachment(v.shape);
+  const same = options.filter((o) => o.drill === drill);
+  if (same.length <= 1) return same[0] ?? null;
+  const turn = draftTurn(v.turn, drillHangs(drill));
+  return (
+    same.find((o) => o.turn === turn) ??
+    (drillHangs(drill) ? undefined : same.find((o) => o.turn === turn % 180)) ??
+    same[0]
+  );
+}
+
+/** A turn as stored, in quarter turns, or the default for how the piece sits. */
+function draftTurn(turn: number | null | undefined, hanging: boolean): StoneTurn {
+  if (typeof turn !== "number") return hanging ? 90 : 0;
+  return ((((Math.round(turn / 90) % 4) + 4) % 4) * 90) as StoneTurn;
+}
+
+/** Which end an undrilled teardrop or directional piece hangs from: the
+ * Hangs from choices, as turns. Empty for a symmetric shape, whose sizes say
+ * which way it hangs. */
+export function hangsFromOptions(v: { shape: string; outline?: string | null }): { turn: StoneTurn; label: string }[] {
+  const cls = shapeClass(v);
+  if (cls === "symmetric" || !hasHoleSetting(v)) return [];
+  return cls === "teardrop"
+    ? [
+        { turn: 90, label: "The point" },
+        { turn: 270, label: "The round end" },
+        { turn: 0, label: "A side" },
+      ]
+    : [
+        { turn: 90, label: "The top" },
+        { turn: 270, label: "The bottom (upside down)" },
+        { turn: 0, label: "A side" },
+      ];
+}
+
+/** The two size fields of a piece with a Hole setting: what each is called,
+ * and which stored number it shows. A teardrop's and a directional shape's
+ * sizes are named by the shape and never move. A symmetric shape's are named
+ * by how it sits (along and across the hole, or top to bottom and side to
+ * side), so the first field is whichever stored number lies that way. */
+export function sizeFields(v: {
+  shape: string;
+  outline?: string | null;
+  drill?: DrillType | null | "";
+  turn?: number | null;
+}): { first: { label: string; field: "length_mm" | "width_mm" }; second: { label: string; field: "length_mm" | "width_mm" } } {
+  const cls = shapeClass(v);
+  const fields = (a: string, b: string, swapped = false) => ({
+    first: { label: `${a} (mm)`, field: swapped ? ("width_mm" as const) : ("length_mm" as const) },
+    second: { label: `${b} (mm)`, field: swapped ? ("length_mm" as const) : ("width_mm" as const) },
+  });
+  if (cls === "teardrop") return fields("Point to round end", "Side to side");
+  if (cls === "directional") return fields("Top to bottom", "Side to side");
+  const drill = (isBead(v) ? drillFor(v.shape, v.drill || null) : v.drill || null) ?? defaultAttachment(v.shape);
+  const hanging = drillHangs(drill);
+  const turn = draftTurn(v.turn, hanging);
+  if (hanging) return fields("Top to bottom", "Side to side", turn % 180 === 0);
+  return drill === "both-ends"
+    ? fields("End to end", "Across", turn % 180 !== 0)
+    : fields("Along the hole", "Across the hole", turn % 180 !== 0);
+}
+
+/** A piece's hole in words, for tooltips. */
+export function holeLabel(v: BeadVisual): string {
+  return holeOptionOf(v)?.label ?? attachmentLabel(v.shape, v.drill);
+}

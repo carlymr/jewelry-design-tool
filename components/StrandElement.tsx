@@ -86,6 +86,7 @@ export function StrandElement({
   bailSeed = `${seed}-bail`,
   face,
   markUnset = false,
+  flip = false,
 }: {
   /** From `elementLayout`, at the same scale as `pxPerMm`. */
   layout: ElementLayout;
@@ -96,7 +97,17 @@ export function StrandElement({
   /** Draw the ring of a stone that still needs a setting as a dashed amber
    * marker (the board does; a picture of the piece doesn't). */
   markUnset?: boolean;
+  /** This placement is reversed along the string (`DesignBead.flip`): drawn
+   * mirrored, so a piece lying along the string points the other way. */
+  flip?: boolean;
 }) {
+  if (flip) {
+    return (
+      <g transform="scale(-1, 1)">
+        <StrandElement layout={d} pxPerMm={pxPerMm} seed={seed} bailSeed={bailSeed} face={face} markUnset={markUnset} />
+      </g>
+    );
+  }
   const faceImage: FaceImage | null = face ? { href: face, rotation: -d.turn } : null;
   if (d.kind === "inline") {
     return (

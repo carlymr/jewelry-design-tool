@@ -8,16 +8,24 @@ import {
   CHAIN_STYLES,
   CHAIN_STYLE_LABELS,
   attachmentOptions,
-  carriesDrill,
   attachmentLabel,
-  hangs as isHangingShape,
+  drillHangs,
+  fmtMm,
+  hangsFromOptions,
+  hasHoleSetting,
   hasOutline,
+  holeOptionOf,
+  holeOptions,
+  pendantAttachment,
+  plainVisual,
+  sizeFields,
   turns,
   type CabOutline,
   type ChainStyle,
   type DrillType,
 } from "@/lib/bead-visual";
 import { FIT_SLACK_MM } from "@/lib/bezel-fit";
+import { beadLengthMm } from "@/lib/strand-spacing";
 import { toCents } from "@/lib/lots";
 import {
   contrastOf,
@@ -283,11 +291,25 @@ export function LotToggle({
   );
 }
 
-// The sizes describe the piece itself, never its direction on the string:
-// each case is told only how its own piece sits.
-const SIZE_HELP = "Length is the long way (a teardrop's runs from its point to its round end) and width is across it.";
-const TURN_HELP = `${SIZE_HELP} This piece is drilled through its length, so the length runs along the string. If it is drilled across its width, or points the other way, use Turned on the string in the material's details; turning it doesn't change these numbers.`;
-const HANGING_BEAD_HELP = `${SIZE_HELP} This bead is top-drilled, so it hangs from the string with its length up and down. To point it another way, use Turned on the string in the material's details; turning it doesn't change these numbers.`;
+/** How much string a piece in this draft takes, in words, or null while its
+ * size is half-typed. */
+function stringTaken(draft: VisualDraft): string | null {
+  const lengthMm = parseFloat(draft.length_mm);
+  const widthMm = parseFloat(draft.width_mm);
+  if (!(lengthMm > 0) || !(widthMm > 0)) return null;
+  const visual = {
+    ...plainVisual({ shape: draft.shape, lengthMm, widthMm, color: "#888888" }),
+    drill: draft.drill || null,
+    outline: draft.outline || null,
+    turn: draft.turn ?? null,
+  };
+  const mm = fmtMm(Math.round(beadLengthMm({ visual }) * 10) / 10);
+  // A piece on a ring, bail or setting takes the hardware's width.
+  const attachment = pendantAttachment(visual);
+  return attachment === "bail" || attachment === "placeholder"
+    ? `Takes about ${mm} mm of string: the width of its ring, bail or setting.`
+    : `Takes ${mm} mm of string.`;
+}
 
 /** Field labels for the two axes, by what the shape stores in them. */
 function sizeLabels(shape: VisualShape): { length: string; width: string } {
@@ -328,7 +350,32 @@ export function VisualFields({
   const fixedLength = draft.shape === "chain";
   const labels = sizeLabels(draft.shape);
   const hangs = draftHangs(draft);
+  // Beads, cabochons and pendants: one Hole setting, and sizes named by the
+  // shape. Everything else keeps its own labels.
   const outlined = hasOutline(draft);
+  const holed = hasHoleSetting(draft);
+  const { first, second } = holed
+    ? sizeFields(draft)
+    : {
+        first: { label: labels.width, field: "width_mm" as const },
+        second: { label: labels.length, field: "length_mm" as const },
+      };
+  const holes = holeOptions(draft);
+  const currentHole = holeOptionOf(draft);
+  const hangsFrom = hangsFromOptions(draft);
+  const showHangsFrom = hangsFrom.length > 0 && currentHole?.drill === "none";
+  const pickHole = (key: string) => {
+    if (!key) return onChange({ drill: "" }, "drill");
+    const option = holes.find((o) => o.key === key);
+    if (!option) return;
+    // A choice that names an end fixes the turn. One that doesn't keeps it,
+    // unless the piece changes between hanging and lying on the string.
+    const stays = currentHole ? drillHangs(currentHole.drill) === drillHangs(option.drill) : false;
+    onChange(
+      { drill: option.drill, turn: option.turn ?? (stays ? draft.turn : draft.turn === undefined ? undefined : null) },
+      "drill"
+    );
+  };
   // In some categories the Shape menu picks the outline or link style itself.
   const folded = foldedField(category, draft.shape);
   const menu = shapeMenu(category, draft);
@@ -339,7 +386,9 @@ export function VisualFields({
     // Each field is reported on its own, so only what changed counts as set
     // by hand (and outranks a regenerated visual).
     if (shape !== undefined && shape !== draft.shape) {
-      onChange(length_mm !== undefined ? { shape, length_mm } : { shape }, "shape");
+      // A stored turn belonged to the old shape.
+      const turn = draft.turn === undefined ? {} : { turn: null };
+      onChange(length_mm !== undefined ? { shape, length_mm, ...turn } : { shape, ...turn }, "shape");
     }
     if (outline !== undefined) onChange({ outline }, "outline");
     if (chain_style !== undefined) onChange({ chain_style }, "style");
@@ -418,19 +467,19 @@ export function VisualFields({
       <div className="col-span-2">
         <div className="flex items-end gap-2">
           <label className="block text-xs text-gray-600 flex-1">
-            {labels.width}
+            {first.label}
             <input
               type="number"
               step="0.1"
               min="0"
-              value={draft.width_mm}
-              onChange={(e) => onChange({ width_mm: e.target.value }, "size")}
-              disabled={busy}
+              value={draft[first.field]}
+              onChange={(e) => onChange({ [first.field]: e.target.value }, "size")}
+              disabled={busy || (fixedLength && first.field === "length_mm")}
               className={`${fieldClass} mt-1`}
             />
           </label>
-          {/* Beads, stones and pendants turn on the string instead (Turned on
-              the string): swapping the numbers would only squash the shape. */}
+          {/* Beads, stones and pendants are placed by their Hole setting:
+              swapping the numbers would only squash the shape. */}
           {!turns(draft) && (
             <button
               type="button"
@@ -439,21 +488,21 @@ export function VisualFields({
               }
               disabled={busy || fixedLength}
               className="p-1.5 mb-0.5 text-gray-400 hover:text-purple-600 disabled:opacity-40 shrink-0"
-              title={`Swap ${labels.width.toLowerCase()} and ${labels.length.toLowerCase()}`}
-              aria-label={`Swap ${labels.width} and ${labels.length}`}
+              title={`Swap ${first.label.toLowerCase()} and ${second.label.toLowerCase()}`}
+              aria-label={`Swap ${first.label} and ${second.label}`}
             >
               <ArrowLeftRight className="w-4 h-4" />
             </button>
           )}
           <label className="block text-xs text-gray-600 flex-1">
-            {labels.length}
+            {second.label}
             <input
               type="number"
               step="0.1"
               min="0"
-              value={draft.length_mm}
-              onChange={(e) => onChange({ length_mm: e.target.value }, "size")}
-              disabled={busy || fixedLength}
+              value={draft[second.field]}
+              onChange={(e) => onChange({ [second.field]: e.target.value }, "size")}
+              disabled={busy || (fixedLength && second.field === "length_mm")}
               className={`${fieldClass} mt-1`}
             />
           </label>
@@ -461,20 +510,15 @@ export function VisualFields({
         <p className="mt-1 text-[11px] text-gray-500">
           {fixedLength
             ? "A placed chain element is always a 1-inch segment; only the link width is drawn."
-            : outlined
-              ? hangs
-                ? draft.shape === "bezel"
-                  ? "The whole piece, frame and loop included. The recess below is what decides which stones fit. To change which way it hangs, use Turned on the string."
-                  : "Enter the length (long side) and width. To change which way it hangs, use Turned on the string. Turning it doesn't change these numbers."
-                : draft.shape === "bezel"
-                  ? "The whole piece, frame and loop included. The recess below is what decides which stones fit. To change which way it sits on the string, use Turned on the string."
-                  : isHangingShape(draft)
-                    ? TURN_HELP
-                    : "Length is the long axis, which hangs vertically."
-              : turns(draft)
-                ? hangs
-                  ? HANGING_BEAD_HELP
-                  : TURN_HELP
+            : draft.shape === "bezel"
+              ? `The whole piece, frame and loop included. The recess below is what decides which stones fit. To change which way it ${hangs ? "hangs" : "sits on the string"}, use Turned on the string.`
+              : holed
+                ? [
+                    "These are the sizes of the piece itself. The Hole setting below decides how it sits on the string; it never changes these numbers.",
+                    stringTaken(draft),
+                  ]
+                    .filter(Boolean)
+                    .join(" ")
                 : "“Along strand” is the direction the string passes through. If it is drawn turned the wrong way, swap the two."}
         </p>
       </div>
@@ -526,25 +570,70 @@ export function VisualFields({
           </p>
         </div>
       )}
-      {carriesDrill(draft) && (
-        <label className="block text-xs text-gray-600">
-          {isHangingShape(draft) && draft.shape !== "cabochon" ? "How it attaches" : "Drill"}
-          <select
-            value={attachmentOptions(draft.shape).some((o) => o.value === draft.drill) ? draft.drill : ""}
-            onChange={(e) => onChange({ drill: e.target.value as DrillType | "" }, "drill")}
-            disabled={busy}
-            className={`${fieldClass} mt-1 bg-white`}
-          >
-            <option value="">
-              Not recorded ({attachmentLabel(draft.shape, null).replace(/ \(.*\)$/, "").toLowerCase()})
-            </option>
-            {attachmentOptions(draft.shape).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
+      {holed ? (
+        <>
+          <label className={`block text-xs text-gray-600 ${showHangsFrom ? "" : "col-span-2"}`}>
+            Hole
+            <select
+              value={draft.drill ? currentHole?.key ?? "" : ""}
+              onChange={(e) => pickHole(e.target.value)}
+              disabled={busy}
+              className={`${fieldClass} mt-1 bg-white`}
+            >
+              {/* An unrecorded hole is only offered where it means something
+                  different from a recorded one: a cabochon nobody has checked. */}
+              {(!draft.drill || draft.shape === "cabochon") && (
+                <option value="">
+                  Not recorded ({(currentHole?.label ?? "").replace(/ \(.*\)$/, "").toLowerCase()})
+                </option>
+              )}
+              {holes.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {/* With no hole, where the hardware goes is the owner's choice. */}
+          {showHangsFrom && (
+            <label className="block text-xs text-gray-600">
+              Hangs from
+              <select
+                value={hangsFrom.some((o) => o.turn === draft.turn) ? draft.turn ?? 90 : draft.turn === 180 ? 0 : 90}
+                onChange={(e) => onChange({ turn: Number(e.target.value) }, "drill")}
+                disabled={busy}
+                className={`${fieldClass} mt-1 bg-white`}
+              >
+                {hangsFrom.map((o) => (
+                  <option key={o.turn} value={o.turn}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </>
+      ) : (
+        attachmentOptions(draft.shape).length > 0 && (
+          <label className="block text-xs text-gray-600">
+            How it attaches
+            <select
+              value={draft.drill}
+              onChange={(e) => onChange({ drill: e.target.value as DrillType | "" }, "drill")}
+              disabled={busy}
+              className={`${fieldClass} mt-1 bg-white`}
+            >
+              <option value="">
+                Not recorded ({attachmentLabel(draft.shape, null).replace(/ \(.*\)$/, "").toLowerCase()})
               </option>
-            ))}
-          </select>
-        </label>
+              {attachmentOptions(draft.shape).map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )
       )}
       {turnControl}
     </div>
