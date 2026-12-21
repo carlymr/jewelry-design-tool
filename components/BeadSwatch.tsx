@@ -99,10 +99,14 @@ function polygonPoints(n: number, L: number, W: number, offset = 0): [number, nu
   });
 }
 
-/** Teardrop pointing toward x=0, shared by teardrop beads and cabochons. */
+/** Teardrop pointing toward x=0, shared by teardrop beads and cabochons. It
+ * fills its L × W box: the round end is as wide as the recorded width and
+ * reaches the far end, so the piece is drawn at the size it takes. */
 function teardropPath(L: number, W: number): string {
-  const r = W * 0.35;
-  return `M 0 ${W / 2} Q ${L * 0.35} ${W * 0.04} ${L * 0.7} ${W / 2 - r} A ${r} ${r} 0 1 1 ${L * 0.7} ${W / 2 + r} Q ${L * 0.35} ${W * 0.96} 0 ${W / 2} Z`;
+  // The round end's radius along the length; a squat drop's is flattened.
+  const rx = Math.min(W / 2, L / 2);
+  const cx = L - rx;
+  return `M 0 ${W / 2} Q ${cx / 2} 0 ${cx} 0 A ${rx} ${W / 2} 0 1 1 ${cx} ${W} Q ${cx / 2} ${W} 0 ${W / 2} Z`;
 }
 
 /** A path written in "hanging" unit coordinates, u across (0–1) and v down
