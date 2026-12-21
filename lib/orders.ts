@@ -71,33 +71,28 @@ export async function archiveReceipt(orderId: string, file: Blob, mediaType: str
   return path;
 }
 
-/** Short-lived URL for viewing an archived receipt, opened at `page` when
- * the viewer honors the PDF fragment. */
-export async function receiptUrl(path: string, page?: number | null): Promise<string> {
-  const { data, error } = await getSupabase()
-    .storage.from(RECEIPT_ARCHIVE_BUCKET)
-    .createSignedUrl(path, 60 * 10);
-  if (error || !data) throw new Error(error?.message ?? "Could not open receipt");
-  return page && path.endsWith(".pdf") ? `${data.signedUrl}#page=${page}` : data.signedUrl;
+/** How long a receipt link lasts. It is put on the page as a plain link when
+ * the page loads, so it has to outlive a page left open for the day. */
+const RECEIPT_LINK_SECONDS = 60 * 60 * 24;
+
+/** A receipt link opened at `page`, when the viewer honors the PDF fragment. */
+export function receiptPageUrl(url: string, path: string, page?: number | null): string {
+  return page && path.endsWith(".pdf") ? `${url}#page=${page}` : url;
 }
 
-/** Open an archived receipt in a new tab. Call it straight from the click:
- * the tab is opened before the link is signed, because browsers block a tab
- * opened after waiting (Firefox dropped it silently, and "noopener" hides the
- * refusal by returning null either way). The blank tab is then sent to the
- * signed URL, with its link back to this page cut first. Throws if the tab was
- * blocked or the link couldn't be made, closing the blank tab in that case. */
-export async function openReceipt(path: string, page?: number | null): Promise<void> {
-  const tab = window.open("", "_blank");
-  if (!tab) {
-    throw new Error("Your browser blocked the new tab. Allow pop-ups for this site, then try again.");
-  }
-  try {
-    const url = await receiptUrl(path, page);
-    tab.opener = null;
-    tab.location.replace(url);
-  } catch (e) {
-    tab.close();
-    throw e;
-  }
+/** Signed URLs for archived receipts, by path, in one request. They are made
+ * ahead of the click so "View receipt" can be an ordinary link: a tab opened
+ * from script is a pop-up to the browser (Firefox refused it even on the
+ * click), and a real link never is. A path that couldn't be signed is left
+ * out. */
+export async function receiptUrls(paths: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(paths)];
+  if (unique.length === 0) return new Map();
+  const { data, error } = await getSupabase()
+    .storage.from(RECEIPT_ARCHIVE_BUCKET)
+    .createSignedUrls(unique, RECEIPT_LINK_SECONDS);
+  if (error || !data) throw new Error(error?.message ?? "Could not open receipt");
+  const urls = new Map<string, string>();
+  for (const row of data) if (row.path && row.signedUrl && !row.error) urls.set(row.path, row.signedUrl);
+  return urls;
 }

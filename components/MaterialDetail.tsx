@@ -15,7 +15,7 @@ import {
   updateMaterial,
 } from "@/lib/materials";
 import { faceUrlOf, useFaceUrls, type FaceImage } from "@/lib/material-faces";
-import { getOrder, openReceipt as openReceiptTab } from "@/lib/orders";
+import { getOrder, receiptPageUrl, receiptUrls } from "@/lib/orders";
 import { generateVisualForName } from "@/lib/visuals";
 import {
   formatSizeMm,
@@ -82,13 +82,31 @@ export function SourcePanel({
 }) {
   const src = material.source;
 
-  const openReceipt = async (path: string, page: number | null) => {
-    try {
-      await openReceiptTab(path, page);
-    } catch (e) {
-      onError(e instanceof Error ? e.message : "Could not open receipt");
-    }
-  };
+  // The receipt is a plain link, signed as the panel opens: a tab opened from
+  // script after the click is a pop-up to the browser, and gets blocked.
+  const receiptPath = order?.receipt_path ?? null;
+  const [receipt, setReceipt] = useState<{ path: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!receiptPath) return;
+    let stale = false;
+    receiptUrls([receiptPath])
+      .then((urls) => {
+        const url = urls.get(receiptPath);
+        if (stale) return;
+        if (url) setReceipt({ path: receiptPath, url });
+        else onError("Couldn't make the link to the receipt. Close this and open it again to retry.");
+      })
+      .catch(() => {
+        if (!stale) onError("Couldn't make the link to the receipt. Close this and open it again to retry.");
+      });
+    return () => {
+      stale = true;
+    };
+    // onError is the modal's setter; a new function each render must not re-sign.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [receiptPath]);
+  const receiptHref =
+    receipt && receipt.path === receiptPath ? receiptPageUrl(receipt.url, receipt.path, src?.page) : null;
 
   return (
     <div className="text-xs text-gray-600 bg-purple-50/60 border border-purple-100 rounded-md px-3 py-2 space-y-1">
@@ -101,14 +119,22 @@ export function SourcePanel({
           <span>order {order.order_number}</span>
           {order.order_date && <span>· {order.order_date}</span>}
           {order.total != null && <span>· ${Number(order.total).toFixed(2)} total</span>}
-          {order.receipt_path && (
-            <button
-              onClick={() => openReceipt(order.receipt_path!, src?.page ?? null)}
-              className="inline-flex items-center gap-1 text-purple-700 hover:underline"
-            >
-              <ExternalLink className="w-3 h-3" /> View receipt
-              {src?.page ? ` (p. ${src.page})` : ""}
-            </button>
+          {order.receipt_path &&
+            (receiptHref ? (
+              <a
+                href={receiptHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-purple-700 hover:underline"
+              >
+                <ExternalLink className="w-3 h-3" /> View receipt
+                {src?.page ? ` (p. ${src.page})` : ""}
+              </a>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-gray-400">
+                <ExternalLink className="w-3 h-3" /> View receipt
+              </span>
+            )
           )}
         </div>
       )}
