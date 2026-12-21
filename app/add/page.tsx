@@ -9,7 +9,7 @@ import { useMaterials } from "@/lib/useMaterials";
 import { replaceMaterialFace } from "@/lib/materials";
 import { isGeneric } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
-import { listOrders, receiptUrl } from "@/lib/orders";
+import { listOrders, receiptPageUrl, receiptUrls } from "@/lib/orders";
 import type { Material, Order } from "@/lib/types";
 
 // The phone page for adding pictures (GRA-57): queue photos for a new design,
@@ -37,11 +37,23 @@ export default function AddPage() {
   // Orders give each stone its seller and receipt. The rows work without
   // them, so a failed load only leaves those details out.
   const [orders, setOrders] = useState<Map<string, Order>>(new Map());
+  const [receipts, setReceipts] = useState<Map<string, string>>(new Map());
   useEffect(() => {
     listOrders()
-      .then((list) => setOrders(new Map(list.map((o) => [o.id, o]))))
+      .then((list) => {
+        setOrders(new Map(list.map((o) => [o.id, o])));
+        // Receipt links are signed up front so each is a plain link: a tab
+        // opened from script can be blocked as a pop-up.
+        return receiptUrls(list.flatMap((o) => (o.receipt_path ? [o.receipt_path] : [])));
+      })
+      .then(setReceipts)
       .catch(() => {});
   }, []);
+  const receiptLink = (material: Material) => {
+    const order = material.order_id ? orders.get(material.order_id) : null;
+    const url = order?.receipt_path ? receipts.get(order.receipt_path) : null;
+    return order?.receipt_path && url ? receiptPageUrl(url, order.receipt_path, material.source?.page) : null;
+  };
 
   return (
     <main className="max-w-xl mx-auto p-4 sm:p-6">
@@ -77,6 +89,7 @@ export default function AddPage() {
               key={m.id}
               material={m}
               order={m.order_id ? orders.get(m.order_id) ?? null : null}
+              receiptHref={receiptLink(m)}
               onDone={refresh}
             />
           ))}
@@ -89,10 +102,13 @@ export default function AddPage() {
 function FaceRow({
   material,
   order,
+  receiptHref,
   onDone,
 }: {
   material: Material;
   order: Order | null;
+  /** The signed link to the order's receipt, once it's been made. */
+  receiptHref: string | null;
   onDone: () => Promise<void>;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -107,30 +123,6 @@ function FaceRow({
   const shape = visual?.outline ? CAB_OUTLINE_LABELS[visual.outline] : null;
   const seller = order?.seller || material.supplier || null;
   const variation = material.source?.variation ?? null;
-
-  // The receipt link is signed for a few minutes, so it's made on tap. The tab
-  // is opened first: phones block a tab opened after waiting.
-  const [opening, setOpening] = useState(false);
-  const openReceipt = async () => {
-    if (!order?.receipt_path || opening) return;
-    setError("");
-    const tab = window.open("", "_blank");
-    if (!tab) {
-      // Leaving this page for the receipt would lose the owner's place.
-      setError("Your browser blocked the new tab. Allow pop-ups for this site, then tap Receipt again.");
-      return;
-    }
-    setOpening(true);
-    try {
-      const url = await receiptUrl(order.receipt_path, material.source?.page);
-      tab.location.href = url;
-    } catch {
-      tab.close();
-      setError("Couldn't open the receipt. Check your connection and tap Receipt to try again.");
-    } finally {
-      setOpening(false);
-    }
-  };
 
   const attach = async (file: File) => {
     setBusy(true);
@@ -169,20 +161,20 @@ function FaceRow({
             {variation}
           </p>
         )}
-        {(seller || order?.receipt_path) && (
+        {(seller || receiptHref) && (
           <p className="text-xs text-gray-600">
             {seller}
-            {seller && order?.receipt_path && " · "}
-            {order?.receipt_path && (
-              <button
-                type="button"
-                onClick={openReceipt}
-                disabled={opening}
+            {seller && receiptHref && " · "}
+            {receiptHref && (
+              <a
+                href={receiptHref}
+                target="_blank"
+                rel="noopener noreferrer"
                 aria-label={`Open the receipt for ${material.name} in a new tab`}
-                className="inline-flex min-h-11 items-center px-1 text-purple-700 underline disabled:opacity-50"
+                className="inline-flex min-h-11 items-center px-1 text-purple-700 underline"
               >
-                {opening ? "Opening…" : "Receipt"}
-              </button>
+                Receipt
+              </a>
             )}
           </p>
         )}

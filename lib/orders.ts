@@ -71,12 +71,28 @@ export async function archiveReceipt(orderId: string, file: Blob, mediaType: str
   return path;
 }
 
-/** Short-lived URL for viewing an archived receipt, opened at `page` when
- * the viewer honors the PDF fragment. */
-export async function receiptUrl(path: string, page?: number | null): Promise<string> {
+/** How long a receipt link lasts. It is put on the page as a plain link when
+ * the page loads, so it has to outlive a page left open for the day. */
+const RECEIPT_LINK_SECONDS = 60 * 60 * 24;
+
+/** A receipt link opened at `page`, when the viewer honors the PDF fragment. */
+export function receiptPageUrl(url: string, path: string, page?: number | null): string {
+  return page && path.endsWith(".pdf") ? `${url}#page=${page}` : url;
+}
+
+/** Signed URLs for archived receipts, by path, in one request. They are made
+ * ahead of the click so "View receipt" can be an ordinary link: a tab opened
+ * from script is a pop-up to the browser (Firefox refused it even on the
+ * click), and a real link never is. A path that couldn't be signed is left
+ * out. */
+export async function receiptUrls(paths: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(paths)];
+  if (unique.length === 0) return new Map();
   const { data, error } = await getSupabase()
     .storage.from(RECEIPT_ARCHIVE_BUCKET)
-    .createSignedUrl(path, 60 * 10);
+    .createSignedUrls(unique, RECEIPT_LINK_SECONDS);
   if (error || !data) throw new Error(error?.message ?? "Could not open receipt");
-  return page && path.endsWith(".pdf") ? `${data.signedUrl}#page=${page}` : data.signedUrl;
+  const urls = new Map<string, string>();
+  for (const row of data) if (row.path && row.signedUrl && !row.error) urls.set(row.path, row.signedUrl);
+  return urls;
 }
