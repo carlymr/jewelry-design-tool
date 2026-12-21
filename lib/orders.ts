@@ -80,3 +80,24 @@ export async function receiptUrl(path: string, page?: number | null): Promise<st
   if (error || !data) throw new Error(error?.message ?? "Could not open receipt");
   return page && path.endsWith(".pdf") ? `${data.signedUrl}#page=${page}` : data.signedUrl;
 }
+
+/** Open an archived receipt in a new tab. Call it straight from the click:
+ * the tab is opened before the link is signed, because browsers block a tab
+ * opened after waiting (Firefox dropped it silently, and "noopener" hides the
+ * refusal by returning null either way). The blank tab is then sent to the
+ * signed URL, with its link back to this page cut first. Throws if the tab was
+ * blocked or the link couldn't be made, closing the blank tab in that case. */
+export async function openReceipt(path: string, page?: number | null): Promise<void> {
+  const tab = window.open("", "_blank");
+  if (!tab) {
+    throw new Error("Your browser blocked the new tab. Allow pop-ups for this site, then try again.");
+  }
+  try {
+    const url = await receiptUrl(path, page);
+    tab.opener = null;
+    tab.location.replace(url);
+  } catch (e) {
+    tab.close();
+    throw e;
+  }
+}

@@ -15,7 +15,7 @@ import {
   updateMaterial,
 } from "@/lib/materials";
 import { faceUrlOf, useFaceUrls, type FaceImage } from "@/lib/material-faces";
-import { getOrder, receiptUrl } from "@/lib/orders";
+import { getOrder, openReceipt as openReceiptTab } from "@/lib/orders";
 import { generateVisualForName } from "@/lib/visuals";
 import {
   formatSizeMm,
@@ -84,7 +84,7 @@ export function SourcePanel({
 
   const openReceipt = async (path: string, page: number | null) => {
     try {
-      window.open(await receiptUrl(path, page), "_blank", "noopener");
+      await openReceiptTab(path, page);
     } catch (e) {
       onError(e instanceof Error ? e.message : "Could not open receipt");
     }

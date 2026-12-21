@@ -9,7 +9,7 @@ import { useMaterials } from "@/lib/useMaterials";
 import { replaceMaterialFace } from "@/lib/materials";
 import { isGeneric } from "@/lib/generic-catalog";
 import { isLot } from "@/lib/lots";
-import { listOrders, receiptUrl } from "@/lib/orders";
+import { listOrders, openReceipt as openReceiptTab } from "@/lib/orders";
 import type { Material, Order } from "@/lib/types";
 
 // The phone page for adding pictures (GRA-57): queue photos for a new design,
@@ -114,19 +114,16 @@ function FaceRow({
   const openReceipt = async () => {
     if (!order?.receipt_path || opening) return;
     setError("");
-    const tab = window.open("", "_blank");
-    if (!tab) {
-      // Leaving this page for the receipt would lose the owner's place.
-      setError("Your browser blocked the new tab. Allow pop-ups for this site, then tap Receipt again.");
-      return;
-    }
     setOpening(true);
     try {
-      const url = await receiptUrl(order.receipt_path, material.source?.page);
-      tab.location.href = url;
-    } catch {
-      tab.close();
-      setError("Couldn't open the receipt. Check your connection and tap Receipt to try again.");
+      await openReceiptTab(order.receipt_path, material.source?.page);
+    } catch (e) {
+      // Leaving this page for the receipt would lose the owner's place.
+      setError(
+        e instanceof Error && e.message.includes("blocked")
+          ? "Your browser blocked the new tab. Allow pop-ups for this site, then tap Receipt again."
+          : "Couldn't open the receipt. Check your connection and tap Receipt to try again."
+      );
     } finally {
       setOpening(false);
     }
