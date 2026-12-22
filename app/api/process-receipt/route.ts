@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { schemaFailed, UNPARSED_RESULT_ERROR } from "@/lib/ai-response";
 import { z } from "zod";
 import { BeadVisualSchema, normalizeOrientation } from "@/lib/bead-visual";
 import { NAMING_CONVENTION } from "@/lib/naming";
@@ -267,7 +268,7 @@ export async function POST(request: NextRequest) {
     // finalMessage() with an AnthropicError (handled in the catch below).
     const response = await client.messages
       .stream({
-        model: "claude-opus-5-5",
+        model: "claude-opus-5-6",
         max_tokens: 64000,
         thinking: { type: "adaptive" },
         messages: [
@@ -287,10 +288,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const parsed = response.parsed_output;
+    // A schema failure's content can be empty or cut short: discard it.
+    const parsed = schemaFailed(response) ? null : response.parsed_output;
     if (!parsed) {
       return NextResponse.json(
-        { error: "Could not parse a structured result from the model." },
+        { error: UNPARSED_RESULT_ERROR },
         { status: 502 }
       );
     }
@@ -313,7 +315,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof Anthropic.AnthropicError && !(error instanceof Anthropic.APIError)) {
       // Structured-output parse failure (truncated or schema-invalid JSON).
       return NextResponse.json(
-        { error: "Could not parse a structured result from the model — try again." },
+        { error: UNPARSED_RESULT_ERROR },
         { status: 502 }
       );
     }
