@@ -240,6 +240,14 @@ export const hasOutline = (v: { shape: string } | null | undefined) =>
 export const WAYS_UP = ["point", "flat"] as const;
 export type WayUp = (typeof WAYS_UP)[number];
 
+// How a bezel's recess sits in the piece, set apart from the piece's own
+// shape and turn: a recess that is longer one way stands tall or lies across,
+// and one with a point has it at the piece's top, bottom or a side. "Top" is
+// the piece's own top, the x=0 end of its box (where its loop is once it
+// hangs).
+export const RECESS_SITS = ["tall", "across", "point-top", "point-bottom", "point-left", "point-right"] as const;
+export type RecessSits = (typeof RECESS_SITS)[number];
+
 /** The outlines that have a way up, and what an unset `way_up` means for
  * each. For a star "flat" is a point at the bottom; for a rectangle "point"
  * is a corner at the top, a diamond. */
@@ -261,13 +269,13 @@ const otherWayUp = (w: WayUp): WayUp => (w === "point" ? "flat" : "point");
 type Outlined = { shape: string; outline?: CabOutline | "" | null; recess_outline?: CabOutline | "" | null };
 
 /** The straight-sided outline a piece's `way_up` describes, or null when it
- * has none. A bezel's is its outer shape, or its recess when only that has
- * straight sides (a hexagon recess in a leaf frame); both are drawn the same
- * way up. */
+ * has none. A bezel's is its outer shape (the recess's shape when the outer
+ * one is unset, "same shape as the recess"); its recess has its own
+ * (`recessWayUp`). */
 export function pointedOutline(v: Outlined | null | undefined): CabOutline | null {
   if (!v || !hasOutline(v)) return null;
   const pointed = (o: CabOutline | "" | null | undefined) => (o && DEFAULT_WAY_UP[o] ? o : null);
-  if (v.shape === "bezel") return pointed(v.outline || v.recess_outline) ?? pointed(v.recess_outline);
+  if (v.shape === "bezel") return pointed(v.outline || v.recess_outline);
   return pointed(v.outline);
 }
 
@@ -377,6 +385,18 @@ export const BeadVisualSchema = z.object({
     .nullable()
     .describe(
       "Bezel settings only (null for everything else): the shape of the recess, from the same list as outline. The setting's own outline is its outer shape, which is often the same (a plain oval cup) but can differ (an oval recess in a flower or rose frame)."
+    ),
+  recess_way_up: z
+    .enum(WAYS_UP)
+    .nullable()
+    .describe(
+      "Bezel settings whose recess has straight sides (triangle, pentagon, hexagon, octagon, rectangle, star) inside a frame of a different shape; null for everything else. What the recess has at the piece's top as it hangs: 'point' or 'flat', as for way_up, which describes the frame. Set it only when a photo shows it; otherwise null."
+    ),
+  recess_sits: z
+    .enum(RECESS_SITS)
+    .nullable()
+    .describe(
+      "Bezel settings only (null for everything else): how the recess sits in the piece as it hangs, when a photo shows it. For an oval, rectangle or other recess that is longer one way: 'tall' = its long side runs top to bottom, 'across' = side to side. For a teardrop, heart or leaf recess: where its point is, 'point-top', 'point-bottom', 'point-left' or 'point-right'. Null when not seen."
     ),
   chain_style: z
     .enum(CHAIN_STYLES)
@@ -525,6 +545,162 @@ export function normalizeBezel<V extends BeadVisual>(v: V): V {
   };
 }
 
+/** Recess outlines with a point at one end, and whether the drawn outline
+ * (`outlinePath`) has that point at the top (x=0) or the bottom. */
+const RECESS_POINT_AT_TOP: Partial<Record<CabOutline, boolean>> = { teardrop: true, heart: false, leaf: false };
+
+/** What kind of choice a recess of this outline has in how it sits: "point"
+ * (where its point is), "sides" (tall or across, for a shape that looks the
+ * same end for end), or none (a triangle, pentagon or star: its recess way up
+ * says it all). */
+export function recessSitsClass(outline: CabOutline | "" | null | undefined): "point" | "sides" | null {
+  const o = outline || "oval";
+  if (RECESS_POINT_AT_TOP[o] !== undefined) return "point";
+  return ODD_OUTLINES.has(o) ? null : "sides";
+}
+
+type RecessSource = {
+  shape: string;
+  length_mm: number;
+  width_mm: number;
+  outline?: CabOutline | "" | null;
+  way_up?: WayUp | "" | null;
+  recess_outline?: CabOutline | "" | null;
+  recess_way_up?: WayUp | "" | null;
+  recess_sits?: RecessSits | "" | null;
+};
+
+/** What a bezel's recess has at the piece's top, or null when its outline has
+ * no straight sides. A plain cup (outer shape unset) has one way up for both;
+ * a recess never given its own follows the piece's, as it always did. */
+export function recessWayUp(v: RecessSource): WayUp | null {
+  const outline = v.recess_outline || v.outline;
+  if (!outline || !DEFAULT_WAY_UP[outline]) return null;
+  return (v.outline ? v.recess_way_up || v.way_up : v.way_up) || DEFAULT_WAY_UP[outline]!;
+}
+
+/** How a bezel's recess sits (see RECESS_SITS), with what an unset
+ * `recess_sits` has always meant: a recess longer one way lies along the
+ * piece's longer side, and a pointed one is drawn the way its outline is
+ * (a teardrop point up, a heart or leaf point down). Null when the outline
+ * has no such choice. `recess` is its size. */
+export function recessSits(v: RecessSource, recess: { length_mm: number; width_mm: number }): RecessSits | null {
+  const cls = recessSitsClass(v.recess_outline || v.outline);
+  if (cls === "point") {
+    if (v.recess_sits && v.recess_sits.startsWith("point-")) return v.recess_sits;
+    return RECESS_POINT_AT_TOP[(v.recess_outline || v.outline) as CabOutline] ? "point-top" : "point-bottom";
+  }
+  if (cls === "sides") {
+    if (v.recess_sits === "tall" || v.recess_sits === "across") return v.recess_sits;
+    return v.length_mm >= v.width_mm ? "tall" : "across";
+  }
+  return null;
+}
+
+/** Where a bezel's recess is drawn in the piece's own box: an outline of
+ * `length_mm` × `width_mm` with way up `way`, centred and turned `rot`
+ * degrees clockwise. Take a normalized bezel (`normalizeBezel`). */
+export function recessPlacement(bezel: BeadVisual): {
+  outline: CabOutline | null;
+  length_mm: number;
+  width_mm: number;
+  rot: StoneTurn;
+  way: WayUp | null;
+} {
+  const recess = recessOf(bezel);
+  const cls = recessSitsClass(recess.outline);
+  const sits = recessSits(bezel, recess);
+  let { length_mm, width_mm } = recess;
+  let rot: StoneTurn = 0;
+  if (cls === "sides") {
+    // Drawn long side along x, then laid across if that is how it sits.
+    [length_mm, width_mm] = [Math.max(length_mm, width_mm), Math.min(length_mm, width_mm)];
+    rot = sits === "across" ? 90 : 0;
+  } else if (cls === "point") {
+    // From where the outline's point is drawn to where it should be.
+    const quarters = { "point-top": 0, "point-right": 1, "point-bottom": 2, "point-left": 3 }[
+      sits as "point-top" | "point-right" | "point-bottom" | "point-left"
+    ];
+    const drawn = RECESS_POINT_AT_TOP[recess.outline as CabOutline] ? 0 : 2;
+    rot = ((((quarters - drawn) % 4) + 4) % 4) * 90 as StoneTurn;
+  } else if (recess.length_mm >= recess.width_mm !== bezel.length_mm >= bezel.width_mm) {
+    // A triangle, pentagon or star recess: fitted to the piece's longer side.
+    [length_mm, width_mm] = [width_mm, length_mm];
+  }
+  return { outline: recess.outline, length_mm, width_mm, rot, way: turnedWay(recess.outline, recessWayUp(bezel), rot) };
+}
+
+/** The way up to draw an outline with so that, once turned `rot`, it shows
+ * `way` at the top: a hexagon on its side shows the other one. */
+function turnedWay(outline: CabOutline | null, way: WayUp | null, rot: number): WayUp | null {
+  return way && outline === "hexagon" && rot % 180 !== 0 ? otherWayUp(way) : way;
+}
+
+/** How a stone sits in a bezel's recess, in the piece's own box: turned `rot`
+ * degrees clockwise about the centre, drawn with way up `way`. The stone
+ * follows the recess: long side along its long side, point where its point
+ * is. Take a normalized bezel. */
+export function stoneInRecess(bezel: BeadVisual, stone: BeadVisual): { rot: StoneTurn; way: WayUp | null } {
+  const place = recessPlacement(bezel);
+  const extra = stone.length_mm >= stone.width_mm === place.length_mm >= place.width_mm ? 0 : 90;
+  const rot = ((place.rot + extra) % 360) as StoneTurn;
+  return { rot, way: turnedWay(place.outline, recessWayUp(bezel), rot) };
+}
+
+/** The Recess sits setting for a bezel: its choices, worded by where things
+ * are in the piece, or null when the recess looks the same every way. A
+ * bezel connector lies along the string, so its ends are its two loops. */
+export function recessSitsSetting(v: RecessSource & { drill?: DrillType | null | "" }, recess: {
+  length_mm: number;
+  width_mm: number;
+}): { value: RecessSits; options: { value: RecessSits; label: string }[] } | null {
+  const cls = recessSitsClass(v.recess_outline || v.outline);
+  const value = recessSits(v, recess);
+  if (!cls || !value) return null;
+  const link = v.drill === "both-ends";
+  if (cls === "sides") {
+    const [long, short] = [Math.max(recess.length_mm, recess.width_mm), Math.min(recess.length_mm, recess.width_mm)];
+    // A round or square recess sits the same either way.
+    if (!(long > 0) || !(short > 0) || long / short < 1.05) return null;
+    return {
+      value,
+      options: link
+        ? [
+            { value: "tall", label: "Runs from loop to loop" },
+            { value: "across", label: "Lies across, between the loops" },
+          ]
+        : [
+            { value: "tall", label: "Stands tall in the piece (long side up and down)" },
+            { value: "across", label: "Lies across the piece (long side from side to side)" },
+          ],
+    };
+  }
+  return {
+    value,
+    options: link
+      ? [
+          { value: "point-top", label: "Point toward the left loop" },
+          { value: "point-bottom", label: "Point toward the right loop" },
+          { value: "point-right", label: "Point up" },
+          { value: "point-left", label: "Point down" },
+        ]
+      : [
+          { value: "point-top", label: "Point at the top" },
+          { value: "point-bottom", label: "Point at the bottom" },
+          { value: "point-left", label: "Point to the left" },
+          { value: "point-right", label: "Point to the right" },
+        ],
+  };
+}
+
+/** The recess's own Which way up setting: offered when the recess has
+ * straight sides and the piece around it has a shape of its own (a plain cup
+ * has one way up for both). Worded like the piece's. */
+export function recessWayUpSetting(v: RecessSource & { drill?: DrillType | null | ""; turn?: number | null }) {
+  if (v.shape !== "bezel" || !v.outline) return null;
+  return wayUpSetting({ shape: "bezel", outline: v.recess_outline, drill: v.drill, turn: v.turn });
+}
+
 /** A millimeter value trimmed for display: 25.4 stays, 4.0 reads "4". */
 export const fmtMm = (n: number) => String(Number(n.toFixed(2)));
 
@@ -637,6 +813,8 @@ export function plainVisual(opts: {
     recess_length_mm: null,
     recess_width_mm: null,
     recess_outline: null,
+    recess_way_up: null,
+    recess_sits: null,
     chain_style: null,
     way_up: null,
     turn: null,

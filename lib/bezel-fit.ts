@@ -38,38 +38,6 @@ export function fits(cab: BeadVisual, bezel: BeadVisual): boolean {
   return within(cabLong, recessLong) && within(cabShort, recessShort);
 }
 
-/** `size` turned so its long axis lies on the same field as `like`'s. */
-function alignTo(
-  size: { length_mm: number; width_mm: number },
-  like: { length_mm: number; width_mm: number }
-): { length_mm: number; width_mm: number } {
-  return size.length_mm >= size.width_mm === like.length_mm >= like.width_mm
-    ? { length_mm: size.length_mm, width_mm: size.width_mm }
-    : { length_mm: size.width_mm, width_mm: size.length_mm };
-}
-
-/** The bezel's recess and outer size oriented like the stone: if the two
- * were recorded with their long axes on different fields, swap so long
- * lines up with long. Rendering a set stone lays it inside the recess,
- * centered in the outer box. */
-export function alignedRecessMm(
-  bezel: BeadVisual,
-  stone: BeadVisual
-): { length_mm: number; width_mm: number } {
-  return alignTo(recessOf(bezel), stone);
-}
-export function alignedOuterMm(
-  bezel: BeadVisual,
-  stone: BeadVisual
-): { length_mm: number; width_mm: number } {
-  // The outer box follows the recess, which follows the stone.
-  const recess = recessOf(bezel);
-  const outer = alignTo(bezel, recess);
-  return recess.length_mm >= recess.width_mm === stone.length_mm >= stone.width_mm
-    ? outer
-    : { length_mm: outer.width_mm, width_mm: outer.length_mm };
-}
-
 /** Bezel-setting materials in `materials` that fit `cab`, in name order. */
 export function fittingBezels(cab: Material, materials: Material[]): Material[] {
   return settingCandidates(cab, materials).fitting;

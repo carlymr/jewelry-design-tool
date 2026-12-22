@@ -87,6 +87,13 @@ export function mergePhotoVisual(
     }
   }
   if (v.shape === "chain") v.length_mm = 25.4;
+  if (v.shape === "bezel") {
+    // How the recess sits is kept unless the photo shows it; a row from
+    // before the recess had its own way up carries it in way_up.
+    const priorBezel = prior.shape === "bezel" ? prior : null;
+    v.recess_way_up = next.recess_way_up ?? priorBezel?.recess_way_up ?? priorBezel?.way_up ?? null;
+    v.recess_sits = next.recess_sits ?? priorBezel?.recess_sits ?? null;
+  }
   if (!pointedOutline(v)) v.way_up = null;
   return v;
 }

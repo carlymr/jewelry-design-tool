@@ -24,6 +24,11 @@ import {
   turns,
   wayUp,
   wayUpSetting,
+  recessSitsClass,
+  recessSitsSetting,
+  recessWayUp,
+  recessWayUpSetting,
+  type RecessSits,
   type CabOutline,
   type ChainStyle,
   type DrillType,
@@ -383,6 +388,20 @@ export function VisualFields({
   };
   // A straight-sided outline: a point or a flat side at the top.
   const wayUpChoice = wayUpSetting(draft);
+  // The recess's own settings: how it sits in the piece, apart from the
+  // piece's shape. Sizes still being typed count as zero.
+  const recessDraft = {
+    ...draft,
+    length_mm: parseFloat(draft.length_mm) || 0,
+    width_mm: parseFloat(draft.width_mm) || 0,
+  };
+  const recessSize = {
+    length_mm: parseFloat(draft.recess_length_mm ?? "") || 0,
+    width_mm: parseFloat(draft.recess_width_mm ?? "") || 0,
+  };
+  const recessSitsChoice = draft.shape === "bezel" ? recessSitsSetting(recessDraft, recessSize) : null;
+  const recessWayChoice = recessWayUpSetting(recessDraft);
+  const recessPointed = recessSitsClass(draft.recess_outline || draft.outline) === "point";
   // In some categories the Shape menu picks the outline or link style itself.
   const folded = foldedField(category, draft.shape);
   const menu = shapeMenu(category, draft);
@@ -575,6 +594,49 @@ export function VisualFields({
             The recess is the stone it holds: a stone fits when it has this shape and is up to {FIT_SLACK_MM} mm
             smaller on each side.
           </p>
+          {(recessSitsChoice || recessWayChoice) && (
+            <div className="col-span-3 grid grid-cols-2 gap-2">
+              {recessSitsChoice && (
+                <label className={`block text-xs text-gray-600 ${recessWayChoice ? "" : "col-span-2"}`}>
+                  Recess sits
+                  <select
+                    value={recessSitsChoice.value}
+                    onChange={(e) => onChange({ recess_sits: e.target.value as RecessSits }, "recess")}
+                    disabled={busy}
+                    className={`${fieldClass} mt-1 bg-white`}
+                  >
+                    {recessSitsChoice.options.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {recessWayChoice && (
+                <label className={`block text-xs text-gray-600 ${recessSitsChoice ? "" : "col-span-2"}`}>
+                  Recess: {recessWayChoice.label.toLowerCase()}
+                  <select
+                    value={recessWayUp(recessDraft) ?? ""}
+                    onChange={(e) => onChange({ recess_way_up: e.target.value as WayUp }, "recess")}
+                    disabled={busy}
+                    className={`${fieldClass} mt-1 bg-white`}
+                  >
+                    {recessWayChoice.options.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <p className="col-span-2 -mt-1 text-[11px] text-gray-500">
+                How the recess sits in the piece, whatever the piece&apos;s own shape. A stone set in it sits the same
+                way.
+                {recessPointed && " The recess length runs from its point to the opposite end."}
+              </p>
+            </div>
+          )}
         </div>
       )}
       {holed ? (
